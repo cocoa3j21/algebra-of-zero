@@ -17,6 +17,7 @@
 - 移設前の検証の履歴は `fortune_ledger` 側のコミット `0e90410…481321e` に残る。
 - 動機側（金運電卓・数字人格）の記録は移設元に置く。ここでは**動機の正しさではなく
   演算の振る舞いだけ**を扱う。
+- 公開先は [cocoa3j21/algebra-of-zero](https://github.com/cocoa3j21/algebra-of-zero)（`main`）。
 
 ## 八体系
 
@@ -406,7 +407,7 @@ Decimal を有理数へ寄せる層だけ。実測環境：CPython 3.14.3 / NumP
 ## 実行
 
 ```powershell
-cd D:/Workspace/Labs/algebra_of_zero
+# このリポジトリのルートで実行
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_systems.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_systems.py --json results/division_systems_matrix.json
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_runtime_probe.py
@@ -459,7 +460,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
 - **非**：ゼロ除算の新解法ではない。「0÷0=1」は Q(t) の**規約の帰結**で、既存数学の矛盾を
   解いた主張は含まない。有限テストは証明ではない（網羅するのは標本範囲のみ）。
 - **非**：物理の量子性・数秘術の裏付けを示すものでもない。ブラックホールは比喩ですら
-  ここでは使わない（比喩 API は [`../blackhole_sim/`](../blackhole_sim/) 側）。
+  ここでは使わない（比喩 API は別リポジトリ [cocoa3j21/quantum-zero](https://github.com/cocoa3j21/quantum-zero) 側）。
 
 ## 未到達
 
@@ -471,3 +472,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
 - ローラン級数 `k((t))` への拡張（既に表示0を非零元として扱う設計と距離が近い）
 - 台を `Q[t]` に選んだ wheels 再現（`t÷t=1` と逆演算の厳密復元が同時に立つ）は
   移設元の実測どおり、ここでは `division_systems.py` の Q(t) 側に相当する系のみ再掲
+
+## ライセンス
+
+MIT（[`LICENSE`](LICENSE)）。検証コード・比較表・`results/` の JSON・`articles/` の草稿を含めてリポジトリ内のファイルが対象で、[cocoa3j21/quantum-zero](https://github.com/cocoa3j21/quantum-zero) と同一文面。Zenn に投稿した記事本文の扱いは投稿先の設定に従う。
