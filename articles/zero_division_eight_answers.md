@@ -124,7 +124,7 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 
 ## おわりに
 
-- 検証コードと 8 体系の実装：`Labs/algebra_of_zero`（Git 管理）
+- 検証コードと 8 体系の実装：[cocoa3j21/algebra-of-zero](https://github.com/cocoa3j21/algebra-of-zero)（表の数値はこのリポジトリの `python division_systems.py` と probe スクリプトで再現できます）
 - 前回の記事：[Pythonのゼロ除算エラーを「ブラックホール情報パラドックス」で解決する](https://zenn.dev/cocoa3j21/articles/e612809f1ed613)
 
 ## 何が分かっていないか
