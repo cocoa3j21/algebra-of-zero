@@ -13,7 +13,7 @@ import pytest
 
 from division_runtime_probe import (absorption_probe, attempt, const_gate_probe,
                                     divide_by_zero_probe, environment, escape_probe,
-                                    external_data, node_data, verdict)
+                                    external_cell, external_data, node_data, verdict)
 
 try:
     import numpy
@@ -149,10 +149,10 @@ class TestRestoration:
 class TestEscape:
     """割らなかったことにする脱出経路が、どの値に埋まるか。"""
 
-    def test_four_devices_choose_zero_as_the_filler(self):
+    def test_five_devices_choose_zero_as_the_filler(self):
         got = [row for row in escape_probe() if row["zero_chosen"]]
-        assert len(got) == 4
-        assert {row["language"] for row in got} == {"Python", "NumPy", "SQLite"}
+        assert len(got) == 5
+        assert {row["language"] for row in got} == {"Python", "NumPy", "SQLite", "C"}
         assert "IFNULL(1/NULLIF(0,0), 0)" in {row["device"] for row in got}
 
     def test_the_meadow_shape_is_a_sql_idiom(self):
@@ -222,7 +222,8 @@ class TestExternalRuntimes:
         got = {row["element"]: row for row in absorption_probe()}
         for name, plus in (("Infinity (java double)", "Infinity"),
                            ("Infinity (.NET double)", "Infinity"),
-                           ("INF (php fdiv)", "INF")):
+                           ("INF (php fdiv)", "INF"),
+                           ("inf (C double)", "inf")):
             if name not in got:
                 continue
             assert got[name]["plus_one"] == plus, name
@@ -237,15 +238,77 @@ class TestExternalRuntimes:
         assert row["zero_chosen"] is False
 
 
-class TestConstGate:
-    """定数 `1/0` を書いたとき門が立つ位置。.NET だけが実行前に止める。"""
+class TestCRuntimes:
+    """C / C++（GCC 系）。同じ型の中で `a÷0` と `0÷0` が別の壊れ方をするのが主眼。"""
 
-    def test_only_dotnet_rejects_a_constant_integer_division_before_running(self):
+    def _skip(self, kind):
+        if external_data(kind)["data"] is None:
+            pytest.skip(f"{kind} が無い環境では測らない")
+
+    def test_c_int_divide_by_zero_traps_but_zero_over_zero_returns_zero(self):
+        self._skip("c")
+        row = rows()["C int ( / ) -O0"]
+        assert "STATUS_INTEGER_DIVIDE_BY_ZERO" in row["one_over_zero"]
+        assert row["zero_over_zero"] == "0"
+        assert row["verdict"] == "別の型"
+
+    def test_optimised_c_lands_both_cases_on_the_meadow_shape(self):
+        """-O2 は 1÷0 を 0 に畳む。保証が無いから着地できる値で、meadow の実装ではない。"""
+        self._skip("c_o2")
+        row = rows()["C int ( / ) -O2"]
+        assert row["one_over_zero"] == row["zero_over_zero"] == "0"
+        assert row["matches"] == "Q₀（involutive meadow）の出力形"
+
+    def test_cpp_agrees_with_c_on_every_measured_division_cell(self):
+        self._skip("c")
+        self._skip("cpp")
+        got = rows()
+        for c_name, cpp_name in (("C int ( / ) -O0", "C++ int ( / ) -O0"),
+                                 ("C double ( / )", "C++ double ( / )")):
+            for key in ("one_over_zero", "zero_over_zero", "matches"):
+                assert got[c_name][key] == got[cpp_name][key], (cpp_name, key)
+
+    def test_overflowed_division_faults_with_a_different_code(self):
+        """`INT_MIN ÷ −1` は 0 除算ではなく桁溢れで止まる（同じ割り算命令でも別のゲート）。"""
+        self._skip("c")
+        got = external_cell("c", "int INT_MIN/-1")
+        assert got["status"] == "例外"
+        assert "STATUS_INTEGER_OVERFLOW" in got["detail"]
+
+    def test_c_double_is_ieee_and_does_not_restore(self):
+        self._skip("c")
+        got = rows()["C double ( / )"]
+        assert (got["one_over_zero"], got["zero_over_zero"]) == ("inf", "nan")
+        assert "戻らない" in got["restores"]
+
+    def test_c_has_no_gate_so_the_guard_is_written_by_hand(self):
+        self._skip("c")
+        row = {r["device"]: r for r in escape_probe()}["b ? a/b : 0（自分で分岐を書く）"]
+        assert row["lands"] == "0"
+        assert row["zero_chosen"] is True
+
+    def test_const_expression_is_the_c_form_that_stops_the_build(self):
+        got = {row["language"]: row for row in const_gate_probe()}
+        row = got.get("C++ constexpr")
+        if row is None or row["accepted"] == "未実施":
+            pytest.skip("g++ が無い環境では測らない")
+        assert row["accepted"] == "通らない"
+        assert "is not a constant expression" in row["note"]
+
+    def test_compiler_notes_do_not_carry_the_temp_directory(self):
+        for row in const_gate_probe():
+            assert "AppData" not in row["note"], row["language"]
+
+
+class TestConstGate:
+    """定数 `1/0` を書いたとき門が立つ位置。止めるのは .NET と C++ の定数式だけ。"""
+
+    def test_the_plain_statement_forms_compile_and_only_dotnet_rejects(self):
         got = {row["language"]: row["accepted"] for row in const_gate_probe()}
         if got.get(".NET") == "未実施":
             pytest.skip("csc.exe が無い環境では測らない")
         assert got[".NET"] == "通らない"
-        for name in ("Python", "JavaScript", "Java", "PHP"):
+        for name in ("Python", "JavaScript", "Java", "PHP", "C", "C++ 通常文"):
             assert got[name] == "通る", name
 
     def test_dotnet_error_code_is_recorded_without_the_temp_path(self):
@@ -265,7 +328,7 @@ class TestArtifacts:
     def test_environment_records_every_version_used(self):
         got = environment()
         assert set(got) == {"python", "numpy", "pandas", "sqlite", "node",
-                            "java", "dotnet", "php"}
+                            "java", "dotnet", "php", "c", "cpp"}
         assert all(str(value) for value in got.values())
 
     def test_committed_json_matches_the_live_probe(self):

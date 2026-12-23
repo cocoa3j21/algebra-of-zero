@@ -330,9 +330,9 @@ C と CE は完了済み履歴・メモリを残す。C 後の 0 は再び計算
 ## 実言語の 0 除算は八体系のどれに落ちるか（2026-12-22 実測）
 
 代数の表を借りず、**そのものを実装しているランタイム**で同じ 2 式を測った
-（`division_runtime_probe.py`＋`probes/` の Java / C# / PHP ソース）。実測環境：
+（`division_runtime_probe.py`＋`probes/` の Java / C# / PHP / C ソース）。実測環境：
 CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1 /
-OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1。
+OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1 / GCC 16.2.0（MSYS2 MinGW-w64）。
 
 | 実行系 | `1÷0` | `0÷0` | 同じ型か | 比較表側で呼ぶ型 |
 |---|---|---|---|---|
@@ -348,8 +348,11 @@ OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1。
 | .NET int / decimal | `DivideByZeroException` | 同上（**int と decimal で同じ 1 文言**） | ゲート 1 種 | 第四方式 |
 | PHP `/`（int・float 問わず） | `DivisionByZeroError` | `DivisionByZeroError` | ゲート 1 種 | 第四方式 |
 | PHP `fdiv()` | `INF`（警告なし） | `NAN`（警告なし） | **別の型** | transreal + clear |
+| C int（`-O0`） | プロセスが死ぬ（`STATUS_INTEGER_DIVIDE_BY_ZERO 0xC0000094`） | `0`（命令が発行されない） | **別の型** | 第四方式＋Q₀ の出力形が同居 |
+| C double | `inf` | `nan` | **別の型** | transreal + clear |
+| C int（`-O2`） | `0` | `0` | 同じ型 | **Q₀（involutive meadow）の出力形** |
 
-見えたのは 6 点：
+見えたのは 7 点：
 
 - **同じ実行系の中で `a÷0` と `0÷0` が別の型に乗る**（NumPy・pandas・JS）。代数の表で
   「`0÷0` のセルを他式と混ぜるな」と言ったことの、実装側の写像そのまま。
@@ -359,13 +362,18 @@ OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1。
   `//` の 0 は商が存在しないときの**埋め値**なので「meadow を実装している」意味ではない。
 - **要求 (ii) `(2÷0)×0=2` を満たす実行系は 0 個**。値を返した系は `nan` / `NULL` / `0` に潰れ、
   例外系は検査に届かない。代数側で復元した 2 系が載っていた**代表元が、実装には存在しない**。
-  Java・.NET・PHP を足しても 0 個のまま（8 系統 21 行）。
+  Java・.NET・PHP・C/C++ を足しても 0 個のまま（10 系統 26 行）。
 - **`Decimal` の 2 分類は移植されていた**：Java の `BigDecimal` が `Division by zero` /
   `Division undefined` を同じ例外クラスから出し分け、.NET は int と decimal で 1 文言に揃う。
   門の粒度は実装判断だが、「0 で割った／0 を 0 で割った」を分ける直感は 2 言語に現れる。
-- **門が立つ位置もばらばら**：定数 `1 / 0` は CPython / JavaScript / Java / PHP を素通りして
-  実行時に落ちるが、**C# だけ `error CS0020` でビルドが止まる**。しかも C# は整数の定数しか
+- **門が立つ位置もばらばら**：定数 `1 / 0` は CPython / JavaScript / Java / PHP / C / C++ を素通りして
+  実行時に落ちるが、**C# は `error CS0020` でビルドが止まる**。しかも C# は整数の定数しか
   止めず、`1.0 / 0.0` は定数のまま `∞` に畳む（同じ言語内で型ごとに門の位置が違う）。
+- **C には門が無いので、壊れ方が 1 式の中で二つに割れる**。`1÷0` は機械語の `idiv` に直結して
+  `0xC0000094` でプロセスが死ぬが、`0÷0` は gcc が `-O0` でも `0` に畳んで命令自体を発行しないので
+  例外が出ない（アセンブリで `movl $0, %eax` を実測）。`-O2` は `1÷0` も `0` に畳むので
+  **最適化が Q₀ の出力形を作る**。逆に定数 `1/0` は `-O2` で `0xC000001D`（不正命令）に化ける。
+  C++ は測った全セルで C と一致し、ただ `constexpr int kDiv = 1 / 0;` だけがビルドを止めた。
 
 吸収性は一段壊れる：`NULL = NULL` は真にならず `NULL`、`NaN === NaN` は `false`。
 値を捨てるだけでなく**等値の軸まで失う**ので、`if x == 0` の分岐が特殊元を拾えない。
@@ -431,7 +439,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_runtime_probe.p
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_runtime_probe.py --json results/runtime_division_probe.json
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_representative.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_representative.py --json results/representative_division.json
-PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q      # 364件・15,328サブテスト（2026-12-23）
+PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q      # 382件・15,328サブテスト（2026-12-23）
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q tests/test_division_systems.py zero_division_two_hints.py      # 230件（表 78＋法則 152）
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python calculator_zero_toy.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
@@ -448,7 +456,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
 | `calculator_zero_toy.py` | 表示値と演算履歴を分けた電卓 toy（`zero_division_two_hints.py` が import）。`GateCalculator` は実電卓実測準拠の入力ゲート。溢れ・`Z` 台・入力の桁打ち切りを `_gate()` / `_accept()` の 1 経路で扱う |
 | `ring_probe.py` | 台を体から落とした実測。`Z`（範囲切り）/ `Z/n` / `Z/n[ε]/(ε²)` を全列挙して「0 でない・取消可能・単元」の分離と、割算が壊れる機構（載らない vs 零因子）を数える |
 | `division_runtime_probe.py` | 実言語（CPython / Decimal / NumPy / pandas / SQLite / node / Java / .NET / PHP）の 0 除算を測り、比較表の型へ写す対照。`a÷0` と `0÷0` の型の分岐、吸収性、`(2÷0)×0` の復元、定数 `1/0` が門で止まる位置を数える。**外部依存は node / JDK / csc.exe / php と NumPy/pandas の有無**（無ければ該当行が未実施になる） |
-| `probes/` | 上の probe が別プロセスで走らせる Java / C# / PHP のソース。出力は `label TAB status TAB value` の 1 行 1 ケース（コメントを ASCII に絞って環境依存のエンコーディング事故を避けている） |
+| `probes/` | 上の probe が別プロセスで走らせる Java / C# / PHP / C のソース。出力は `label TAB status TAB value` の 1 行 1 ケース（コメントを ASCII に絞って環境依存のエンコーディング事故を避けている）。`ZeroProbe.c` だけが 1 プロセス 1 ケース（整数 0 除算がプロセスを殺すので、まとめて出すと残りの行が測れない） |
 | `division_representative.py` | 実言語の数を載せて商を代表元として持つ実装（`SharedArc` 再利用）。`divide(a,b)` は数を返さず、`×b` で元の `a` に戻る。float / Decimal / NumPy / pandas を有理数へ寄せる層が本体 |
 | `complexity_probe.py` | 計算量の比喩を実測する物差し。**数字型**（ナップサックの金額・容量の桁、丸めた表の広さ）／**形型**（数独の唯一解が消える境、盤拡大で必要な手と調べ手数）／**持ち方**（n人n仕事の総当たり本数と部分集合表の状態数）、**境界**（予算0.1秒/1.0秒に収まる最大盤を4顔で実測）。新規の定理でなく「盤を一回り大きくしたら何が壊れるか」の計測 |
 | `hypotheses/zero-box.md` | 射程・TIAR・判定と限界の整理（旧ゼロ箱理論カード） |
@@ -463,7 +471,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
 | `tests/test_division_systems.py` | 比較表と追加照合を固定する 76件（`SYSTEMS` の登録突合、JSON drift、台 Q / Q(√2) / Z、sh の列照合・代表式の極・有限元上の加法と乗法、clear の消去伝播、0 の代表元の復元率を含む） |
 | `tests/test_calculator_gate.py` | 入力ゲートと消去範囲の検証 36件（既存の実電卓実測準拠の経路、C/CE の左辺・入力・履歴・メモリ、clear の吸収状態との区別） |
 | `tests/test_ring_probe.py` | 台の 3 条件の分離 31件（0 は全台で取消不可能、`Z` は nonzero=cancel が立ち cancel=unit が壊れる、合成数 `Z/n` は零因子が残り、壊れた組の機構分解と一意解/複数解の同値性） |
-| `tests/test_runtime_probe.py` | 実言語の実測を固定する 34件（ゲート系・`Decimal` と Java `BigDecimal` の 2 分類・NumPy の型分岐と meadow 形の 0・NULL の比較破壊・`(2÷0)×0` が全滅であること・脱出経路の埋め値・定数 0 除算の門の位置・JSON drift）。NumPy / pandas / node / JDK / csc / php が無い環境は該当テストをスキップ |
+| `tests/test_runtime_probe.py` | 実言語の実測を固定する 42件（ゲート系・`Decimal` と Java `BigDecimal` の 2 分類・NumPy の型分岐と meadow 形の 0・NULL の比較破壊・`(2÷0)×0` が全滅であること・C の `0÷0` が例外にならず 0 に着くことと `-O2` で `1÷0` も 0 になること・脱出経路の埋め値・定数 0 除算の門の位置・JSON drift）。NumPy / pandas / node / JDK / csc / php / MinGW が無い環境は該当テストをスキップ |
 | `tests/test_representative_divide.py` | 代表元実装の検証 18件（`(a÷b)×b` が 6 ケース全件で厳密に戻る・単独の商は数を返さない・`0÷0=1` は規約・float は二進の厳密値・NumPy 配列で素の実装が nan に潰す対照・pandas の index 保持・脱出経路は 1 も `a` を返さない・JSON drift） |
 | `tests/test_complexity_probe.py` | 物差し自体の検証 15件（既知の小盤で最適価値一致・丸めた解が厳密を超えない・数独の解盤が縦横箱すべて全値・矛盾手を0と読む・9×9 の生成が詰まらない（敷式＋shuffle へ直した根拠）・削り止めた盤が本当に唯一解で1本戻しても壊れない・部分集合表と総当たりの最適値一致。境界節は「予算内の実測だけ残す」「順列で待ち伏せしない」を検証） |
 | `results/division_systems_matrix.json` | 表の機械可読版（テストが `build_matrix()` と突合するので手で更新を忘れると失敗する） |

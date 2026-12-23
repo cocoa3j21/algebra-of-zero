@@ -87,7 +87,7 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 
 ## 実装の世界と実電卓
 
-現実のコードはどうなっているか。8 系統 21 行を測った表が手元にあります（**21 行版はリポジトリの [articles/numpy_zero_division.md](https://github.com/cocoa3j21/algebra-of-zero/blob/main/articles/numpy_zero_division.md) に置いてあります**。以下は要約。実測環境：CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1 / OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1、Windows 11）。
+現実のコードはどうなっているか。10 系統 26 行を測った表が手元にあります（**26 行版はリポジトリの [articles/numpy_zero_division.md](https://github.com/cocoa3j21/algebra-of-zero/blob/main/articles/numpy_zero_division.md) に置いてあります**。以下は要約。実測環境：CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1 / OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1 / GCC 16.2.0（MSYS2 MinGW-w64）、Windows 11）。
 
 | 実行系 | `1÷0` | `0÷0` | 掛け戻し `(2÷0)×0` |
 |---|---|---|---|
@@ -104,14 +104,21 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 | .NET int / decimal | DivideByZeroException | 同上（同じ 1 文言） | 例外 |
 | PHP `/`（int でも float でも） | DivisionByZeroError | DivisionByZeroError | 例外 |
 | PHP `fdiv()` | INF | NAN | 門の側で届かない |
+| C int（`-O0`） | プロセスが死ぬ（`0xC0000094`） | 0 | 例外で届かない |
+| C double | inf | nan | nan（戻らない） |
+| C int（`-O2`） | 0 | 0 | 0（戻らない） |
 
-**`(2 ÷ 0) × 0` が 2 に戻った実行系は 0 個**です。NumPy の `//` が返す `0` も、商が無いときの埋め値で、掛け戻しても 0 のままです。これは Java・.NET・PHP を足しても変わりませんでした。
+**`(2 ÷ 0) × 0` が 2 に戻った実行系は 0 個**です。NumPy の `//` が返す `0` も、商が無いときの埋め値で、掛け戻しても 0 のままです。これは Java・.NET・PHP・C/C++ を足しても変わりませんでした。
 
-2 つ面白かったので書きます。**Java の `BigDecimal` は CPython の `Decimal` とまったく同じ 2 文言**を出します（`Division by zero` / `Division undefined`）。実電卓が 2 つの文言を出し分けたのと同じ区別が、別々の言語の標準ライブラリに立っている。一方 **.NET は int と decimal で 1 文言**に揃っていて、門の粒度は実装の判断でしかないと分かります。もう 1 つ、**PHP は `/` が int でも float でも門で、IEEE の無限大が欲しいときだけ `fdiv()` を呼ぶ**造りになっています。門を回す経路を言語自身が公式に持っている例は、測った 8 系統でここだけでした。
+2 つ面白かったので書きます。**Java の `BigDecimal` は CPython の `Decimal` とまったく同じ 2 文言**を出します（`Division by zero` / `Division undefined`）。実電卓が 2 つの文言を出し分けたのと同じ区別が、別々の言語の標準ライブラリに立っている。一方 **.NET は int と decimal で 1 文言**に揃っていて、門の粒度は実装の判断でしかないと分かります。もう 1 つ、**PHP は `/` が int でも float でも門で、IEEE の無限大が欲しいときだけ `fdiv()` を呼ぶ**造りになっています。門を回す経路を言語自身が公式に持っている例は、測った 10 系統でここだけでした。
 
-脱出経路も数えました。`try / except` で 0、`NULLIF` で NULL、`IFNULL(..., 0)`、`np.nan_to_num`、PHP の `fdiv`、Java で `double` に乗り換える、など **9 経路のどれも、元の数（2）には戻りません**。埋め値に着く経路と、特殊元に着く経路があるだけで、復元は 0 個です。
+いちばん変だったのは C です。C には門が無いので `1÷0` は機械語の割り算命令に直結し、実行時に `STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094)` でプロセスごと死にます。ところが**同じ型の `0÷0` は死なずに `0` を返す**——gcc は `-O0` でも `0 / x` を `0` に畳んで命令を発行しないので、割る動作自体が存在しません（アセンブリは `movl $0, %eax`、`idiv` 無し）。**1 つの `/` の中で片方は死んで片方は黙る**実行系は、測った中ではここだけでした。さらに `-O2` だと `1÷0` まで `0` に畳まれて例外すら出ません。規格が「保証しない」と書いた式は、コンパイラが都合のいい値へ作り替えられるということです。
 
-もう 1 本、**ソースに定数 `1 / 0` と書いたとき門が立つのは実行前か実行時か**を測りました。CPython / JavaScript / Java / PHP は素通りして実行時に落ちますが、**C# だけ `error CS0020: 定数 0 による除算です。` でビルドが止まります**。しかも C# は整数の定数しか止めず、`1.0 / 0.0` は定数のまま `∞` に畳みます——同じ言語の中で型によって門の位置が違う。
+脱出経路も数えました。`try / except` で 0、`NULLIF` で NULL、`IFNULL(..., 0)`、`np.nan_to_num`、PHP の `fdiv`、Java で `double` に乗り換える、C で `b ? a / b : 0` と自分で分岐を書く、など **10 経路のどれも、元の数（2）には戻りません**。埋め値に着く経路と、特殊元に着く経路があるだけで、復元は 0 個です。
+
+もう 1 本、**ソースに定数 `1 / 0` と書いたとき門が立つのは実行前か実行時か**を測りました。CPython / JavaScript / Java / PHP / C / C++ は素通りして実行時に落ちますが、**C# は `error CS0020: 定数 0 による除算です。` でビルドが止まります**。しかも C# は整数の定数しか止めず、`1.0 / 0.0` は定数のまま `∞` に畳みます——同じ言語の中で型によって門の位置が違う。
+
+C 側にもう 1 つ門が見つかりました。普通の文として `int r = 1 / 0;` と書くと警告 `[-Wdiv-by-zero]` だけで通るのに、**`constexpr int kDiv = 1 / 0;` と定数式にすると同じ g++ がビルドを止めます**（`error: division by zero is not a constant expression`）。同じコンパイラの中で、書き方だけで門の位置が動く。
 
 実電卓も実機で触ってみました（Windows の電卓）。
 
@@ -148,5 +155,5 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 - 数値は a=2, 3 などの標本での照合で、任意の系についての証明ではありません。
 - 定理証明系について引いたのは**ソースコードの条文**です（Isabelle master、Coq V8.20.0、mathcomp 2.6.0、Mathlib の commit 5159a47）。それぞれの証明系を実機で走らせて検証したわけではなく、Lean の実機（live.lean-lang.org）は infoview が最後まで読めずに撤退しました。Mathlib 側は約定を Python に移植して 8 体系と同じセルで突合しています。
 - 実装の表は上記の環境で 1 回測ったものです。
-- C / C++ の整数 0 除算（未定義動作とされる）、PostgreSQL、MySQL、Excel の数式は未実施です。Java・.NET・PHP は表に加えました（.NET は Framework 4.0 同梱の `csc.exe` で測ったもので、他の .NET 版は数え直していません）。
+- PostgreSQL、MySQL、Excel の数式は未実施です。Java・.NET・PHP・C/C++ は表に加えました（.NET は Framework 4.0 同梱の `csc.exe` で測ったもので、他の .NET 版は数え直していません。C / C++ は MSYS2 の GCC 16.2.0 のみで、**Clang と MSVC では数えていません**——未定義動作なので実装が違えば結果も違ってよい、というのがこの記事自身の言い方と整合する注意書きです）。
 - 同じ 8 体系を 1 枚の表で並べた先行記事は、軽く検索した範囲では見つかりませんでした（見つかったのは meadow や wheels を単体で解説したものだけです）。

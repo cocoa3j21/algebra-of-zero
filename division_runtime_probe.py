@@ -15,7 +15,9 @@
 """
 
 import argparse
+import atexit
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -220,13 +222,109 @@ def _decode(raw):
     return raw.decode("utf-8", "replace")
 
 
-def _run(argv, cwd=None):
-    done = subprocess.run(argv, capture_output=True, timeout=180, cwd=cwd)
+def _run(argv, cwd=None, env=None):
+    done = subprocess.run(argv, capture_output=True, timeout=180, cwd=cwd, env=env)
     return subprocess.CompletedProcess(argv, done.returncode, _decode(done.stdout),
                                        _decode(done.stderr))
 
 
+# ---- C / C++（GCC 系）。整数 0 除算はプロセスごと殺すので 1 ケース 1 プロセスで回す。
+
+CC_ROOTS = [r"C:\msys64\mingw64\bin", r"C:\msys64\ucrt64\bin", r"C:\msys64\clang64\bin",
+            r"C:\msys64\mingw32\bin"]
+CC_KINDS = {"c": ("-O0", "gcc"), "cpp": ("-O0", "g++"), "c_o2": ("-O2", "gcc")}
+CC_CASES = ["runtime", "int 1/0", "int 0/0", "int 2%0", "int INT_MIN/-1", "const int 1/0",
+            "const int 0/0", "double 1.0/0.0", "double 0.0/0.0", "double (2.0/0.0)*0.0",
+            "double Infinity+1.0", "double Infinity*0.0", "Infinity == Infinity", "NaN == NaN",
+            "guard int 1/0"]
+# Windows の未処理例外コード。0 除算と桁溢れと不正命令は別々に届くので分けて数える。
+NTSTATUS = {0xC0000094: "STATUS_INTEGER_DIVIDE_BY_ZERO", 0xC0000095: "STATUS_INTEGER_OVERFLOW",
+            0xC000001D: "STATUS_ILLEGAL_INSTRUCTION", 0xC0000096: "STATUS_PRIVILEGED_INSTRUCTION"}
+
+_CC_DIR = None
+_CC_CACHE = {}
+
+
+def find_cc(bin_name):
+    """MSYS2 / MinGW のコンパイラを探す（PATH に無くても.installed を直接見る）。"""
+    for root in CC_ROOTS:
+        exe = Path(root) / f"{bin_name}.exe"
+        if exe.is_file():
+            return str(exe)
+    return None
+
+
+def _cc_env():
+    """gcc 本体は動いても cc1.exe が同梱 DLL を探せないことがあるので bin を PATH に足す。"""
+    exe = find_cc("gcc")
+    if exe is None:
+        return None
+    return dict(os.environ, PATH=str(Path(exe).parent) + os.pathsep + os.environ.get("PATH", ""))
+
+
+def _cc_workdir():
+    global _CC_DIR
+    if _CC_DIR is None:
+        _CC_DIR = tempfile.mkdtemp(prefix="zero_cc_")
+        atexit.register(shutil.rmtree, _CC_DIR, True)
+    return _CC_DIR
+
+
+def _cc_exe(kind):
+    if kind not in _CC_CACHE:
+        entry = {"exe": None, "reason": None}
+        opt, bin_name = CC_KINDS[kind]
+        cc = find_cc(bin_name)
+        source = PROBE_DIR / "ZeroProbe.c"
+        try:
+            if cc is None:
+                raise FileNotFoundError(f"{bin_name}.exe が見つからない（MinGW 未インストール）")
+            if not source.is_file():
+                raise FileNotFoundError(f"{source} が無い")
+            out = Path(_cc_workdir()) / f"ZeroProbe_{kind}.exe"
+            flags = ["-x", "c++"] if bin_name.endswith("++") else []
+            built = _run([cc, "-static", opt, *flags, "-o", out.as_posix(), source.as_posix()],
+                         cwd=_cc_workdir(), env=_cc_env())
+            if not out.is_file():
+                raise RuntimeError("ビルド失敗: "
+                                   + _scrub(built.stdout + built.stderr, _cc_workdir())[-180:])
+            entry["exe"] = str(out)
+        except Exception as exc:
+            entry["reason"] = f"{type(exc).__name__}: {exc}"
+        _CC_CACHE[kind] = entry
+    got = _CC_CACHE[kind]
+    if got["exe"] is None:
+        raise RuntimeError(got["reason"] or "ビルド結果不明")
+    return got["exe"]
+
+
+def _cc_stdout(kind):
+    """`label TAB status TAB value` の連なりに揃える。死んだケースは例外コードを立てる。"""
+    exe = _cc_exe(kind)
+    env = _cc_env()
+    lines = []
+    head = _run([exe, "runtime"], env=env)
+    pair = (head.stdout or "").strip().split("\t")
+    version = pair[1] if len(pair) > 1 and pair[0] == "runtime" else "version 取得できず"
+    lines.append(f"runtime\tvalue\t{CC_KINDS[kind][1]} {version}（{CC_KINDS[kind][0]}）")
+    for label in CC_CASES[1:]:
+        done = _run([exe, label], env=env)
+        shown = None
+        for line in (done.stdout or "").splitlines():
+            parts = line.rstrip("\r").split("\t")
+            if len(parts) == 2 and parts[0] == label:
+                shown = parts[1]
+        if shown is not None and done.returncode == 0:
+            lines.append(f"{label}\tvalue\t{shown}")
+        else:
+            code = done.returncode & 0xFFFFFFFF
+            lines.append(f"{label}\traise\t{NTSTATUS.get(code, '例外')} (0x{code:08X})")
+    return "\n".join(lines)
+
+
 def _external_stdout(kind):
+    if kind in CC_KINDS:
+        return _cc_stdout(kind)
     source = PROBE_DIR / EXTERNAL_SOURCES[kind]
     if not source.is_file():
         raise FileNotFoundError(f"{source} が無い")
@@ -291,7 +389,7 @@ def _external_restores(kind, label):
 
 
 def external_division_rows():
-    """Java / .NET / PHP の `a÷0` と `0÷0`。同じ言語の中で型ごとに壊れ方が違う。"""
+    """Java / .NET / PHP / C / C++ の `a÷0` と `0÷0`。同じ言語の中で型ごとに壊れ方が違う。"""
     cases = [
         ("Java int ( / )", "java", "int 1/0", "int 0/0", None),
         ("Java double ( / )", "java", "double 1.0/0.0", "double 0.0/0.0",
@@ -304,6 +402,12 @@ def external_division_rows():
         ("PHP int ( / )", "php", "int 1/0", "int 0/0", None),
         ("PHP float ( / )", "php", "float / float zero", "0.0 / 0.0", None),
         ("PHP fdiv()", "php", "fdiv(1,0)", "fdiv(0,0)", None),
+        ("C int ( / ) -O0", "c", "int 1/0", "int 0/0", None),
+        ("C double ( / )", "c", "double 1.0/0.0", "double 0.0/0.0", "double (2.0/0.0)*0.0"),
+        ("C++ int ( / ) -O0", "cpp", "int 1/0", "int 0/0", None),
+        ("C++ double ( / )", "cpp", "double 1.0/0.0", "double 0.0/0.0",
+         "double (2.0/0.0)*0.0"),
+        ("C int ( / ) -O2", "c_o2", "int 1/0", "int 0/0", None),
     ]
     rows = []
     for name, kind, one_key, zero_key, restore_key in cases:
@@ -328,6 +432,8 @@ def external_absorption_rows():
         ("Infinity (.NET double)", "dotnet", "double Infinity+1.0", "double (2.0/0.0)*0.0",
          "inf == inf"),
         ("INF (php fdiv)", "php", "INF+1", "INF*0", "INF == INF"),
+        ("inf (C double)", "c", "double Infinity+1.0", "double Infinity*0.0",
+         "Infinity == Infinity"),
     ]
     rows = []
     for name, kind, plus, times, equal in cases:
@@ -350,12 +456,25 @@ CONST_SNIPPETS = {
     ".NET": ("ConstZero.cs", "class ConstZero { static void Main() {"
                              " System.Console.WriteLine(1 / 0); } }\n"),
     "PHP": ("const_zero.php", "<?php $x = 1 / 0;\n"),
+    "C": ("const_zero.c", "int main(void) { int r = 1 / 0; (void)r; return 0; }\n"),
+    "C++ 通常文": ("const_zero.cpp", "int main(void) { int r = 1 / 0; (void)r; return 0; }\n"),
+    "C++ constexpr": ("const_expr.cpp", "constexpr int kDiv = 1 / 0;\n"
+                                       "int main(void) { return kDiv == 0; }\n"),
 }
 
 CONST_VALUE_SNIPPETS = {
     ".NET float": ("ConstZeroD.cs", "class ConstZeroD { static void Main() {"
                                     " System.Console.WriteLine(1.0 / 0.0); } }\n"),
+    "C float": ("const_zero_d.c", '#include <stdio.h>\n'
+                                  'int main(void) { printf("%f", 1.0 / 0.0); return 0; }\n'),
 }
+
+
+def _diagnostics(text, tmp, limit=200):
+    """コンパイラ出力から `warning:` / `error:` 行だけ拾う（コード引用行は長いので落とす）。"""
+    picked = [line.strip() for line in (text or "").splitlines()
+              if re.search(r":\s(warning|error):", line)]
+    return _scrub(" / ".join(picked), tmp)[-limit:]
 
 
 def _check(kind, path, tmp):
@@ -367,20 +486,27 @@ def _check(kind, path, tmp):
             return False, f"SyntaxError: {exc}"
     if kind == "Java":
         done = _run([JAVAC_BIN, "-d", tmp, str(path)])
-        return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+        return done.returncode == 0, _scrub(done.stdout + done.stderr, tmp)[-160:]
     if kind == ".NET":
         csc = find_csc()
         if csc is None:
             return None, "csc.exe 無し"
         out = str(Path(tmp) / (path.stem + ".exe"))
         done = _run([csc, "-nologo", f"-out:{out}", str(path)])
-        note = done.stdout + done.stderr
-        return done.returncode == 0, note[-160:]
+        return done.returncode == 0, _scrub(done.stdout + done.stderr, tmp)[-160:]
     if kind == "PHP":
         done = _run([PHP_BIN, "-l", str(path)])
-        return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+        return done.returncode == 0, _scrub(done.stdout + done.stderr, tmp)[-160:]
+    if kind == "C" or kind.startswith("C++"):
+        bin_name = "gcc" if kind == "C" else "g++"
+        cc = find_cc(bin_name)
+        if cc is None:
+            return None, f"{bin_name}.exe 無し"
+        exe = (Path(tmp) / (path.stem + ".exe")).as_posix()
+        done = _run([cc, "-o", exe, path.as_posix()], cwd=tmp, env=_cc_env())
+        return done.returncode == 0, _diagnostics(done.stdout + done.stderr, tmp)
     done = _run([NODE_BIN, "--check", str(path)])
-    return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+    return done.returncode == 0, _scrub(done.stdout + done.stderr, tmp)[-160:]
 
 
 def _scrub(text, tmp):
@@ -389,6 +515,13 @@ def _scrub(text, tmp):
         return ""
     out = re.sub(re.escape(tmp), "<tmp>", text, flags=re.IGNORECASE)
     return re.sub(re.escape(Path(tmp).as_posix()), "<tmp>", out, flags=re.IGNORECASE)
+
+
+def _c_runtime_note():
+    """C の定数 `1/0`：ビルドは通った上で実行時にどの例外で死ぬかを、最適化別に測る。"""
+    o0 = external_cell("c", "const int 1/0")["detail"]
+    o2 = external_cell("c_o2", "const int 1/0")["detail"]
+    return f"[-Wdiv-by-zero] だけ出して通る。実行すると -O0 は {o0}、-O2 は {o2}"
 
 
 def const_gate_probe():
@@ -406,6 +539,8 @@ def const_gate_probe():
                 continue
             rows.append({"language": kind, "accepted": "通る" if passed else "通らない",
                          "note": note.strip()})
+            if kind == "C" and external_data("c")["data"] is not None:
+                rows[-1]["note"] = _c_runtime_note()
         for kind, (name, source) in CONST_VALUE_SNIPPETS.items():
             path = Path(tmp) / name
             path.write_text(source, encoding="utf-8")
@@ -594,6 +729,10 @@ def escape_probe():
         add("Java", "int を捨てて double で割る",
             lambda: external_cell("java", "double 1.0/0.0")["value"],
             "同じ言語の中で型だけ乗り換えると門が消える")
+    if external_data("c")["data"] is not None:
+        add("C", "b ? a/b : 0（自分で分岐を書く）",
+            lambda: external_cell("c", "guard int 1/0")["value"],
+            "門が無いので除数の検査を自分のコードに書く。着地は 0")
     return rows
 
 
@@ -617,7 +756,9 @@ def environment():
             "node": _JS_CACHE.get("version", "無し"),
             "java": _external_version("java"),
             "dotnet": _external_version("dotnet"),
-            "php": _external_version("php")}
+            "php": _external_version("php"),
+            "c": _external_version("c"),
+            "cpp": _external_version("cpp")}
 
 
 def _external_version(kind):

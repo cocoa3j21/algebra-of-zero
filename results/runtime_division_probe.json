@@ -7,7 +7,9 @@
     "node": "v24.13.1",
     "java": "17.0.20",
     "dotnet": "4.0.30319.42000",
-    "php": "8.5.1"
+    "php": "8.5.1",
+    "c": "gcc 16.2.0 [c]（-O0）",
+    "cpp": "g++ 16.2.0 [c++]（-O0）"
   },
   "divide_by_zero": [
     {
@@ -169,6 +171,46 @@
       "verdict": "別の型",
       "matches": "transreal + clear（式ごとに型が違う）",
       "restores": null
+    },
+    {
+      "runtime": "C int ( / ) -O0",
+      "one_over_zero": "STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094)",
+      "zero_over_zero": "0",
+      "verdict": "別の型",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "C double ( / )",
+      "one_over_zero": "inf",
+      "zero_over_zero": "nan",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "nan → 戻らない"
+    },
+    {
+      "runtime": "C++ int ( / ) -O0",
+      "one_over_zero": "STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094)",
+      "zero_over_zero": "0",
+      "verdict": "別の型",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "C++ double ( / )",
+      "one_over_zero": "inf",
+      "zero_over_zero": "nan",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "nan → 戻らない"
+    },
+    {
+      "runtime": "C int ( / ) -O2",
+      "one_over_zero": "0",
+      "zero_over_zero": "0",
+      "verdict": "同じ型",
+      "matches": "Q₀（involutive meadow）の出力形",
+      "restores": null
     }
   ],
   "absorption": [
@@ -218,6 +260,12 @@
       "element": "INF (php fdiv)",
       "plus_one": "INF",
       "times_zero": "NAN",
+      "self_equal": "true"
+    },
+    {
+      "element": "inf (C double)",
+      "plus_one": "inf",
+      "times_zero": "nan",
       "self_equal": "true"
     }
   ],
@@ -284,6 +332,13 @@
       "lands": "Infinity",
       "zero_chosen": false,
       "note": "同じ言語の中で型だけ乗り換えると門が消える"
+    },
+    {
+      "language": "C",
+      "device": "b ? a/b : 0（自分で分岐を書く）",
+      "lands": "0",
+      "zero_chosen": true,
+      "note": "門が無いので除数の検査を自分のコードに書く。着地は 0"
     }
   ],
   "const_gate": [
@@ -313,9 +368,29 @@
       "note": "No syntax errors detected in <tmp>\\const_zero.php"
     },
     {
+      "language": "C",
+      "accepted": "通る",
+      "note": "[-Wdiv-by-zero] だけ出して通る。実行すると -O0 は STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094)、-O2 は STATUS_ILLEGAL_INSTRUCTION (0xC000001D)"
+    },
+    {
+      "language": "C++ 通常文",
+      "accepted": "通る",
+      "note": "<tmp>/const_zero.cpp:1:28: warning: division by zero [-Wdiv-by-zero]"
+    },
+    {
+      "language": "C++ constexpr",
+      "accepted": "通らない",
+      "note": "<tmp>/const_expr.cpp:1:24: warning: division by zero [-Wdiv-by-zero] / <tmp>/const_expr.cpp:1:24: error: division by zero is not a constant expression"
+    },
+    {
       "language": ".NET float",
       "accepted": "通る",
       "note": "実行すると ∞"
+    },
+    {
+      "language": "C float",
+      "accepted": "通る",
+      "note": "実行すると inf"
     }
   ],
   "patterns": {
