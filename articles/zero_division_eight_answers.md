@@ -87,7 +87,7 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 
 ## 実装の世界と実電卓
 
-現実のコードはどうなっているか。6 系統 12 行を測った表が手元にあります（**12 行版はリポジトリの [articles/numpy_zero_division.md](https://github.com/cocoa3j21/algebra-of-zero/blob/main/articles/numpy_zero_division.md) に置いてあります**。以下は要約。実測環境：CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1、Windows 11）。
+現実のコードはどうなっているか。8 系統 21 行を測った表が手元にあります（**21 行版はリポジトリの [articles/numpy_zero_division.md](https://github.com/cocoa3j21/algebra-of-zero/blob/main/articles/numpy_zero_division.md) に置いてあります**。以下は要約。実測環境：CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1 / OpenJDK 17.0.20 / .NET Framework csc 4.0.30319 / PHP 8.5.1、Windows 11）。
 
 | 実行系 | `1÷0` | `0÷0` | 掛け戻し `(2÷0)×0` |
 |---|---|---|---|
@@ -99,10 +99,19 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 | SQLite | NULL | NULL | NULL |
 | JS Number | Infinity | NaN | NaN |
 | JS BigInt | RangeError | RangeError | 例外 |
+| Java int | ArithmeticException: / by zero | 同上 | 例外 |
+| Java BigDecimal | ArithmeticException: Division by zero | ArithmeticException: Division undefined | 例外 |
+| .NET int / decimal | DivideByZeroException | 同上（同じ 1 文言） | 例外 |
+| PHP `/`（int でも float でも） | DivisionByZeroError | DivisionByZeroError | 例外 |
+| PHP `fdiv()` | INF | NAN | 門の側で届かない |
 
-**`(2 ÷ 0) × 0` が 2 に戻った実行系は 0 個**です。NumPy の `//` が返す `0` も、商が無いときの埋め値で、掛け戻しても 0 のままです。
+**`(2 ÷ 0) × 0` が 2 に戻った実行系は 0 個**です。NumPy の `//` が返す `0` も、商が無いときの埋め値で、掛け戻しても 0 のままです。これは Java・.NET・PHP を足しても変わりませんでした。
 
-脱出経路も数えました。`try / except` で 0、`NULLIF` で NULL、`IFNULL(..., 0)`、`np.nan_to_num` など **7 経路のどれも、元の数（2）には戻りません**。全部が埋め値に着地します。
+2 つ面白かったので書きます。**Java の `BigDecimal` は CPython の `Decimal` とまったく同じ 2 文言**を出します（`Division by zero` / `Division undefined`）。実電卓が 2 つの文言を出し分けたのと同じ区別が、別々の言語の標準ライブラリに立っている。一方 **.NET は int と decimal で 1 文言**に揃っていて、門の粒度は実装の判断でしかないと分かります。もう 1 つ、**PHP は `/` が int でも float でも門で、IEEE の無限大が欲しいときだけ `fdiv()` を呼ぶ**造りになっています。門を回す経路を言語自身が公式に持っている例は、測った 8 系統でここだけでした。
+
+脱出経路も数えました。`try / except` で 0、`NULLIF` で NULL、`IFNULL(..., 0)`、`np.nan_to_num`、PHP の `fdiv`、Java で `double` に乗り換える、など **9 経路のどれも、元の数（2）には戻りません**。埋め値に着く経路と、特殊元に着く経路があるだけで、復元は 0 個です。
+
+もう 1 本、**ソースに定数 `1 / 0` と書いたとき門が立つのは実行前か実行時か**を測りました。CPython / JavaScript / Java / PHP は素通りして実行時に落ちますが、**C# だけ `error CS0020: 定数 0 による除算です。` でビルドが止まります**。しかも C# は整数の定数しか止めず、`1.0 / 0.0` は定数のまま `∞` に畳みます——同じ言語の中で型によって門の位置が違う。
 
 実電卓も実機で触ってみました（Windows の電卓）。
 
@@ -139,5 +148,5 @@ Mathlib の `GroupWithZero` というクラスを読むと、こうなってい�
 - 数値は a=2, 3 などの標本での照合で、任意の系についての証明ではありません。
 - 定理証明系について引いたのは**ソースコードの条文**です（Isabelle master、Coq V8.20.0、mathcomp 2.6.0、Mathlib の commit 5159a47）。それぞれの証明系を実機で走らせて検証したわけではなく、Lean の実機（live.lean-lang.org）は infoview が最後まで読めずに撤退しました。Mathlib 側は約定を Python に移植して 8 体系と同じセルで突合しています。
 - 実装の表は上記の環境で 1 回測ったものです。
-- C の整数 0 除算（未定義動作とされる）、Java、.NET、PostgreSQL、MySQL、Excel は未実施です。
+- C / C++ の整数 0 除算（未定義動作とされる）、PostgreSQL、MySQL、Excel の数式は未実施です。Java・.NET・PHP は表に加えました（.NET は Framework 4.0 同梱の `csc.exe` で測ったもので、他の .NET 版は数え直していません）。
 - 同じ 8 体系を 1 枚の表で並べた先行記事は、軽く検索した範囲では見つかりませんでした（見つかったのは meadow や wheels を単体で解説したものだけです）。

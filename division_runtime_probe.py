@@ -3,10 +3,11 @@
 `division_systems.py` が借り物の代数体系で測ったセルを、そのものを実装している
 ランタイムで測る。物理や数学の新規結果ではなく、**既存の実装がどの型に落ちるかの実測**。
 
-測るのは 3 軸だけ。
+測るのは 4 軸だけ。
 1. 値を立てるか、例外で塞ぐか、黙って無を返すか（第四方式との対応）
 2. `a÷0` と `0÷0` に**同じ型が載っているか**（系を跨いで混ぜる主因）
 3. 出てきた特殊元が後続を吸収するか、自分と等しいか（clear / 比較の壊れ方）
+4. ソースに定数 `1/0` を書いたとき、門が立つのが**実行前か実行時か**（コンパイル言語だけの軸）
 
 `inf` は transreal の `±∞`、`nan` は clear の吸収状態、例外は実電卓の入力ゲート、
 `NULL` は型を持たない吸収状態として読む。対応は注釈であって、各言語の仕様書の代わりではない。
@@ -15,9 +16,12 @@
 
 import argparse
 import json
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import warnings
 from decimal import Decimal
 from fractions import Fraction
@@ -167,6 +171,257 @@ def node_cell(key):
     return value, _category(value)
 
 
+# ---- 外部ランタイム（probes/ のソースを 1 系 1 プロセスで走らせる）
+
+PROBE_DIR = Path(__file__).resolve().parent / "probes"
+JAVA_BIN = "java"
+JAVAC_BIN = "javac"
+PHP_BIN = "php"
+CSC_ROOTS = [r"C:\Windows\Microsoft.NET\Framework64", r"C:\Windows\Microsoft.NET\Framework"]
+EXTERNAL_SOURCES = {"java": "ZeroProbe.java", "dotnet": "ZeroProbe.cs", "php": "zero_probe.php"}
+
+_EXTERNAL_CACHE = {}
+
+
+def _parse_kv(stdout):
+    """`label TAB status TAB value [TAB note]` の連なりを dict にする（未知の行は捨てる）。"""
+    rows = {}
+    for line in (stdout or "").splitlines():
+        parts = line.rstrip("\r").split("\t")
+        if len(parts) in (3, 4):
+            rows[parts[0]] = tuple(parts[1:])
+    return rows
+
+
+def find_csc():
+    """.NET Framework 同梱の csc.exe を探す（dotnet SDK のプロジェクト作成を要求しない）。"""
+    candidates = []
+    for root in CSC_ROOTS:
+        if Path(root).is_dir():
+            candidates.extend(Path(root).glob("v*/csc.exe"))
+    if not candidates:
+        return None
+
+    def key(path):
+        return tuple(int(n) for n in re.findall(r"\d+", path.parent.name))
+
+    return str(max(candidates, key=key))
+
+
+def _decode(raw):
+    """UTF-8 で読めればそれを、駄目なら cp932（csc は日本語ロケールで Shift_JIS を出す）。"""
+    if not raw:
+        return ""
+    for codec in ("utf-8", "cp932"):
+        try:
+            return raw.decode(codec)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def _run(argv, cwd=None):
+    done = subprocess.run(argv, capture_output=True, timeout=180, cwd=cwd)
+    return subprocess.CompletedProcess(argv, done.returncode, _decode(done.stdout),
+                                       _decode(done.stderr))
+
+
+def _external_stdout(kind):
+    source = PROBE_DIR / EXTERNAL_SOURCES[kind]
+    if not source.is_file():
+        raise FileNotFoundError(f"{source} が無い")
+    if kind == "java":
+        return _run([JAVA_BIN, str(source)]).stdout
+    if kind == "php":
+        return _run([PHP_BIN, str(source)]).stdout
+    csc = find_csc()
+    if csc is None:
+        raise FileNotFoundError("csc.exe が見つからない")
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = str(Path(tmp) / "ZeroProbe.exe")
+        built = _run([csc, "-nologo", f"-out:{exe}", str(source)])
+        if not Path(exe).is_file():
+            raise RuntimeError("ビルド失敗: " + (built.stdout + built.stderr)[-200:])
+        return _run([exe]).stdout
+
+
+def external_data(kind):
+    """{label: (status, value[, note])} と version。実行系が無ければ data は None。"""
+    if kind not in _EXTERNAL_CACHE:
+        entry = {"data": None, "version": None, "reason": None}
+        try:
+            rows = _parse_kv(_external_stdout(kind))
+        except Exception as exc:
+            entry["reason"] = f"{type(exc).__name__}: {exc}"
+            _EXTERNAL_CACHE[kind] = entry
+            return entry
+        runtime = rows.pop("runtime", None)
+        entry["version"] = runtime[1] if runtime and len(runtime) > 1 else None
+        entry["data"] = rows or None
+        if not rows:
+            entry["reason"] = "出力が空（0 件を成功と読まない）"
+        _EXTERNAL_CACHE[kind] = entry
+    return _EXTERNAL_CACHE[kind]
+
+
+def external_cell(kind, label):
+    got = external_data(kind)
+    if got["data"] is None or label not in got["data"]:
+        return {"status": "未実施", "value": None, "shown": None, "detail": "未実施",
+                "category": "other", "warning": None}
+    record = got["data"][label]
+    status, value = record[0], record[1]
+    note = record[2] if len(record) > 2 else ""
+    if status == "raise":
+        return {"status": "例外", "value": None, "shown": None, "detail": value,
+                "category": "gate", "warning": None}
+    return {"status": "値", "value": value, "shown": value,
+            "detail": f"{value}（{note}）" if note else value,
+            "category": _category(value), "warning": note or None}
+
+
+def _external_restores(kind, label):
+    if label is None or external_data(kind)["data"] is None:
+        return None
+    got = external_cell(kind, label)
+    if got["status"] == "例外":
+        return f"{got['detail']} → 例外で届かない"
+    back = got["value"] in ("2", "2.0", "2.00")
+    return f"{got['detail']} → {'戻る' if back else '戻らない'}"
+
+
+def external_division_rows():
+    """Java / .NET / PHP の `a÷0` と `0÷0`。同じ言語の中で型ごとに壊れ方が違う。"""
+    cases = [
+        ("Java int ( / )", "java", "int 1/0", "int 0/0", None),
+        ("Java double ( / )", "java", "double 1.0/0.0", "double 0.0/0.0",
+         "double (2.0/0.0)*0.0"),
+        ("Java BigDecimal", "java", "BigDecimal 1/0", "BigDecimal 0/0", None),
+        (".NET int ( / )", "dotnet", "int 1/0", "int 0/0", None),
+        (".NET double ( / )", "dotnet", "double 1.0/0.0", "double 0.0/0.0",
+         "double (2.0/0.0)*0.0"),
+        (".NET decimal ( / )", "dotnet", "decimal 1m/0m", "decimal 0m/0m", None),
+        ("PHP int ( / )", "php", "int 1/0", "int 0/0", None),
+        ("PHP float ( / )", "php", "float / float zero", "0.0 / 0.0", None),
+        ("PHP fdiv()", "php", "fdiv(1,0)", "fdiv(0,0)", None),
+    ]
+    rows = []
+    for name, kind, one_key, zero_key, restore_key in cases:
+        if external_data(kind)["data"] is None:
+            rows.append({"runtime": name, "one_over_zero": "未実施", "zero_over_zero": "未実施",
+                         "verdict": "未実施", "matches": external_data(kind)["reason"] or "未実施",
+                         "restores": None})
+            continue
+        one, zero = external_cell(kind, one_key), external_cell(kind, zero_key)
+        rows.append({"runtime": name, "one_over_zero": one["detail"],
+                     "zero_over_zero": zero["detail"], "verdict": verdict(one, zero),
+                     "matches": matches(one, zero),
+                     "restores": _external_restores(kind, restore_key)})
+    return rows
+
+
+def external_absorption_rows():
+    """外部ランタイムの無限大が後続を呑むか、自分と等しいか（nan は CPython / JS 側で測る）。"""
+    cases = [
+        ("Infinity (java double)", "java", "double Infinity+1.0", "double (2.0/0.0)*0.0",
+         "Infinity == Infinity"),
+        ("Infinity (.NET double)", "dotnet", "double Infinity+1.0", "double (2.0/0.0)*0.0",
+         "inf == inf"),
+        ("INF (php fdiv)", "php", "INF+1", "INF*0", "INF == INF"),
+    ]
+    rows = []
+    for name, kind, plus, times, equal in cases:
+        if external_data(kind)["data"] is None:
+            continue
+        rows.append({"element": name,
+                     "plus_one": external_cell(kind, plus)["detail"],
+                     "times_zero": external_cell(kind, times)["detail"],
+                     "self_equal": external_cell(kind, equal)["value"]})
+    return rows
+
+
+# ---- 定数 0 除算が「どの時点で」止まるか
+
+CONST_SNIPPETS = {
+    "Python": ("const_zero.py", "x = 1 / 0\n"),
+    "JavaScript": ("const_zero.js", "const x = 1 / 0;\n"),
+    "Java": ("ConstZero.java", "public class ConstZero { public static void main(String[] a)"
+                               " { System.out.println(1 / 0); } }\n"),
+    ".NET": ("ConstZero.cs", "class ConstZero { static void Main() {"
+                             " System.Console.WriteLine(1 / 0); } }\n"),
+    "PHP": ("const_zero.php", "<?php $x = 1 / 0;\n"),
+}
+
+CONST_VALUE_SNIPPETS = {
+    ".NET float": ("ConstZeroD.cs", "class ConstZeroD { static void Main() {"
+                                    " System.Console.WriteLine(1.0 / 0.0); } }\n"),
+}
+
+
+def _check(kind, path, tmp):
+    if kind == "Python":
+        try:
+            compile(path.read_text(encoding="utf-8"), str(path), "exec")
+            return True, ""
+        except SyntaxError as exc:
+            return False, f"SyntaxError: {exc}"
+    if kind == "Java":
+        done = _run([JAVAC_BIN, "-d", tmp, str(path)])
+        return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+    if kind == ".NET":
+        csc = find_csc()
+        if csc is None:
+            return None, "csc.exe 無し"
+        out = str(Path(tmp) / (path.stem + ".exe"))
+        done = _run([csc, "-nologo", f"-out:{out}", str(path)])
+        note = done.stdout + done.stderr
+        return done.returncode == 0, note[-160:]
+    if kind == "PHP":
+        done = _run([PHP_BIN, "-l", str(path)])
+        return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+    done = _run([NODE_BIN, "--check", str(path)])
+    return done.returncode == 0, (done.stdout + done.stderr)[-160:]
+
+
+def _scrub(text, tmp):
+    """一時ディレクトリの絶対パス（ユーザー名を含む）を記録から落とす。"""
+    if not text:
+        return ""
+    out = re.sub(re.escape(tmp), "<tmp>", text, flags=re.IGNORECASE)
+    return re.sub(re.escape(Path(tmp).as_posix()), "<tmp>", out, flags=re.IGNORECASE)
+
+
+def const_gate_probe():
+    """ソースに定数 `1/0` を書いたとき、門が立つのは実行前か実行時か値を通るか。"""
+    rows = []
+    tmp = tempfile.mkdtemp(prefix="zero_const_")
+    try:
+        for kind, (name, source) in CONST_SNIPPETS.items():
+            path = Path(tmp) / name
+            path.write_text(source, encoding="utf-8")
+            passed, note = _check(kind, path, tmp)
+            note = _scrub(note, tmp)
+            if passed is None:
+                rows.append({"language": kind, "accepted": "未実施", "note": note})
+                continue
+            rows.append({"language": kind, "accepted": "通る" if passed else "通らない",
+                         "note": note.strip()})
+        for kind, (name, source) in CONST_VALUE_SNIPPETS.items():
+            path = Path(tmp) / name
+            path.write_text(source, encoding="utf-8")
+            passed, _ = _check(kind.split(" ")[0], path, tmp)
+            exe = Path(tmp) / (path.stem + ".exe")
+            shown = None
+            if passed and exe.is_file():
+                done = _run([str(exe)])
+                shown = done.stdout.strip()
+            rows.append({"language": kind, "accepted": "通る" if passed else "通らない",
+                         "note": f"実行すると {_scrub(shown, tmp)}" if shown else ""})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return rows
+
+
 # ---- 計測ケース
 
 def build_cases():
@@ -260,6 +515,7 @@ def divide_by_zero_probe():
         node_row["restores"] = (f"{restore_val} → 戻らない"
                                 f"（NaN === NaN は {data['nanSelfEqual']}）")
     rows.append(node_row)
+    rows.extend(external_division_rows())
     return rows
 
 
@@ -290,6 +546,7 @@ def absorption_probe():
                      "plus_one": data["nanPlusOne"]["value"],
                      "times_zero": data["infTimesZero"]["value"],
                      "self_equal": data["nanSelfEqual"]})
+    rows.extend(external_absorption_rows())
     return rows
 
 
@@ -329,6 +586,14 @@ def escape_probe():
         "既定値に 0 を選ぶ＝Q₀ の埋め値と同じ着地")
     add("SQLite", "CASE WHEN で分岐して 0", lambda: _sql("SELECT CASE WHEN 0=0 THEN 0 ELSE 1.0/0 END"),
         "割る前に塞ぐ＝電卓の入力ゲートと同じ型")
+    if external_data("php")["data"] is not None:
+        add("PHP", "fdiv(1,0)（言語が公式に用意した回り道）",
+            lambda: external_cell("php", "fdiv(1,0)")["value"],
+            "`/` は型を問わず例外。値が要るなら別の関数を呼ぶ設計")
+    if external_data("java")["data"] is not None:
+        add("Java", "int を捨てて double で割る",
+            lambda: external_cell("java", "double 1.0/0.0")["value"],
+            "同じ言語の中で型だけ乗り換えると門が消える")
     return rows
 
 
@@ -349,7 +614,15 @@ def environment():
             "numpy": getattr(NUMPY, "__version__", "無し"),
             "pandas": getattr(PANDAS, "__version__", "無し"),
             "sqlite": sqlite3.sqlite_version,
-            "node": _JS_CACHE.get("version", "無し")}
+            "node": _JS_CACHE.get("version", "無し"),
+            "java": _external_version("java"),
+            "dotnet": _external_version("dotnet"),
+            "php": _external_version("php")}
+
+
+def _external_version(kind):
+    got = external_data(kind)
+    return got["version"] or f"未実施（{got['reason'] or ' version 取得できず'}）"
 
 
 def report():
@@ -367,6 +640,10 @@ def report():
     for row in escape_probe():
         mark = "0 を選んでいる" if row["zero_chosen"] else "0 を選んでいない"
         print(f"  {row['language']} / {row['device']} → {row['lands']}（{mark}）")
+    print("\n定数 1÷0 が門で止まる時点（実行前／実行時／値を通る）")
+    for row in const_gate_probe():
+        print(f"  {row['language']}: {row['accepted']}"
+              + (f" / {row['note']}" if row["note"] else ""))
     print("\n対応表（この probe が測るのは実装の挙動だけで、仕様書の代わりではない）")
     for key in ("gate", "zero", "infinity", "nan", "null"):
         print(f"  {PATTERNS[key]}")
@@ -382,6 +659,7 @@ def main() -> None:
                    "divide_by_zero": divide_by_zero_probe(),
                    "absorption": absorption_probe(),
                    "escape": escape_probe(),
+                   "const_gate": const_gate_probe(),
                    "patterns": PATTERNS}
         args.json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                              encoding="utf-8")

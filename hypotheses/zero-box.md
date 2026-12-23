@@ -657,7 +657,7 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 **言語横断で壊れ方を型に並べた資料は手元にも見当たらない**（未確認）。
 そして一次資料が自分の環境で取れる（追加の実機も課金も不要）。
 
-実測（`division_runtime_probe.py`／CPython 3.14.3・NumPy 2.5.2・pandas 3.1.2・SQLite 3.50.4・node v24.13.1）：
+実測（`division_runtime_probe.py` と `probes/`／CPython 3.14.3・NumPy 2.5.2・pandas 3.1.2・SQLite 3.50.4・node v24.13.1・OpenJDK 17.0.20・.NET Framework csc 4.0.30319・PHP 8.5.1）：
 
 | 実行系 | `1÷0` | `0÷0` | 比較表側で呼ぶ型 |
 |---|---|---|---|
@@ -667,6 +667,11 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 | NumPy int64（`//`） | `0`（警告のみ） | `0`（警告のみ） | **Q₀ の出力形** |
 | SQLite 3 | `NULL` | `NULL` | clear（型を知らない吸収状態） |
 | JavaScript Number / BigInt | `Infinity` / 例外 | `NaN` | transreal + clear |
+| Java int / double | 例外 / `Infinity` | 例外 / `NaN` | 型ごとに第四方式と transreal+clear |
+| Java `BigDecimal` | `Division by zero` | `Division undefined` | 第四方式・**2 文言** |
+| .NET int / decimal | 例外 | 同上（int と decimal で同じ 1 文言） | 第四方式 |
+| PHP `/`（int・float 問わず） | 例外 | 例外 | 第四方式 |
+| PHP `fdiv()` | `INF` | `NAN` | transreal + clear |
 
 - **同じ実行系で `a÷0` と `0÷0` が別の型**（NumPy・pandas・JS）。代数側で「`0÷0` のセルを
   他式と混ぜるな」と言ったことの、実装側の同じ割れ方。
@@ -675,17 +680,28 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 - **NumPy の整数 floor 除算は黙って 0 を立てる**＝Q₀ と**出力形が同じ**。ただし `//` の 0 は
   商が存在しないときの埋め値なので「meadow を実装している」意味ではない（そこは書けない）。
 - **`(2÷0)×0` は全実行系で戻らない**（例外系は検査に届かない）。代数側で復元した 2 系が載せていた
-  **代表元が実装には存在しない**からで、原因は一致している。
+  **代表元が実装には存在しない**からで、原因は一致している。Java / .NET / PHP を足した
+  8 系統 21 行でも 0 個。
+- **`Decimal` の 2 分類は移植されていた**：Java の `BigDecimal` が `Division by zero` と
+  `Division undefined` を同じ例外クラスから出し分ける（Python と同型の区別）。.NET は int と
+  decimal で `0 で除算しようとしました。` の 1 文言に揃うので、門の粒度自体は実装判断。
+- **PHP は `/` が型を問わず門で、`fdiv()` のときだけ IEEE の値を立てる**。門を回す経路を
+  言語が公式に持っている例は測った 8 系統でここだけ。
+- **門が立つ位置も系で違う**：定数 `1 / 0` は CPython / JavaScript / Java / PHP を通って実行時に
+  落ちるが、C# は `error CS0020: 定数 0 による除算です。` でビルドが止まる。C# でも
+  `1.0 / 0.0` は定数のまま `∞` に畳まれる（型で門の位置が違う）。
 - 吸収性は一段壊れる：`NULL = NULL` は真にならず `NULL`、`NaN === NaN` は `false`。
   値を捨てるだけでなく等値の軸まで失うので、`if x == 0` の分岐が特殊元を拾えない。
 - **脱出経路の埋め値は 0 に寄る**：Python の `try/except`、NumPy の `nan_to_num`、
   SQL の慣用句 `IFNULL(a/NULLIF(b,0), 0)`、`CASE WHEN b=0 THEN 0 ELSE a/b END` の 4 経路が 0 に着く。
   着地だけ見れば Q₀（involutive meadow）の `0⁻¹=0` と同じ形。ただし**どの経路も元の `a` を返さない**
   （`2` に着いた行は 0 個）ので、これは復元ではなく回避である。代数側で復元した 2 系が載せていた
-  代表元が、実装にもやはり存在しないという同じ帰結。
+  代表元が、実装にもやはり存在しないという同じ帰結。PHP の `fdiv` と Java の型乗り換えは
+  0 でなく IEEE の特殊元に着く（計 9 経路でも `2` は 0 個）。
 
-**まだ測っていない穴**：C の整数 0 除算は未定義動作なので実行で示さない（宣言どおりなら UB）。
-Java / .NET / PostgreSQL / Excel の `#DIV/0!` は未実施。
+**まだ測っていない穴**：C / C++ の整数 0 除算は未定義動作なので実行で示さない（宣言どおりなら UB）。
+PostgreSQL・MySQL・Excel の `#DIV/0!` は未実施。.NET は Framework 4.0 の `csc.exe` のみで、
+他の .NET 版と Mono は数え直していない。
 
 ### 戻さないなら載せるとどうなるか（2026-12-22・probe の反転）
 

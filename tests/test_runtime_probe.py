@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from division_runtime_probe import (absorption_probe, attempt, divide_by_zero_probe,
-                                    environment, escape_probe, node_data, verdict)
+from division_runtime_probe import (absorption_probe, attempt, const_gate_probe,
+                                    divide_by_zero_probe, environment, escape_probe,
+                                    external_data, node_data, verdict)
 
 try:
     import numpy
@@ -137,7 +138,7 @@ class TestRestoration:
     def test_no_runtime_pulls_the_original_number_back(self):
         for row in divide_by_zero_probe():
             restores = row["restores"]
-            assert restores is None or "戻らない" in restores, row["runtime"]
+            assert restores is None or "戻らない" in restores or "届かない" in restores, row["runtime"]
 
     def test_the_exception_runtimes_do_not_even_reach_the_check(self):
         for name in ("CPython int", "CPython float", "complex", "fractions.Fraction",
@@ -170,10 +171,101 @@ class TestEscape:
         assert got["np.errstate + np.where で nan"] == "nan"
 
 
+class TestExternalRuntimes:
+    """Java / .NET / PHP。実行系が無い環境（CI の JDK 無しも含む）ではスキップする。"""
+
+    def _skip(self, kind):
+        if external_data(kind)["data"] is None:
+            pytest.skip(f"{kind} が無い環境では測らない")
+
+    def test_java_bigdecimal_splits_the_two_zero_cases_like_python_decimal(self):
+        """`Division by zero` / `Division undefined` の 2 分類＝CPython の Decimal と同じ割れ方。"""
+        self._skip("java")
+        row = rows()["Java BigDecimal"]
+        assert "Division by zero" in row["one_over_zero"]
+        assert "Division undefined" in row["zero_over_zero"]
+        assert row["verdict"] == "ゲート同じ・文言別"
+        assert row["matches"] == "第四方式（実電卓と同じ型）・2 文言"
+
+    def test_java_integer_raises_but_double_stays_ieee(self):
+        self._skip("java")
+        assert rows()["Java int ( / )"]["matches"].startswith("第四方式")
+        got = rows()["Java double ( / )"]
+        assert (got["one_over_zero"], got["zero_over_zero"]) == ("Infinity", "NaN")
+        assert got["verdict"] == "別の型"
+
+    def test_dotnet_uses_one_gate_message_for_int_and_decimal(self):
+        """Java の BigDecimal と違い、.NET は int と decimal で同じ文言を返す。"""
+        self._skip("dotnet")
+        for name in (".NET int ( / )", ".NET decimal ( / )"):
+            row = rows()[name]
+            assert row["verdict"] == "ゲート 1 種", name
+            assert row["matches"] == "第四方式（実電卓と同じ型）", name
+        assert rows()[".NET int ( / )"]["one_over_zero"] == rows()[".NET decimal ( / )"]["one_over_zero"]
+
+    def test_php_operator_gates_even_for_float_and_only_fdiv_returns_values(self):
+        """`/` は int でも float でも門。IEEE の無限大が必要なら `fdiv` を呼ぶ設計になっている。"""
+        self._skip("php")
+        for name in ("PHP int ( / )", "PHP float ( / )"):
+            assert rows()[name]["matches"].startswith("第四方式"), name
+        got = rows()["PHP fdiv()"]
+        assert (got["one_over_zero"], got["zero_over_zero"]) == ("INF", "NAN")
+        assert got["matches"] == "transreal + clear（式ごとに型が違う）"
+
+    def test_no_external_runtime_pulls_the_original_number_back(self):
+        for kind in ("java", "dotnet", "php"):
+            self._skip(kind)
+        for name in ("Java double ( / )", ".NET double ( / )"):
+            assert "戻らない" in rows()[name]["restores"], name
+
+    def test_external_infinity_absorbs_addition_and_refuses_times_zero(self):
+        got = {row["element"]: row for row in absorption_probe()}
+        for name, plus in (("Infinity (java double)", "Infinity"),
+                           ("Infinity (.NET double)", "Infinity"),
+                           ("INF (php fdiv)", "INF")):
+            if name not in got:
+                continue
+            assert got[name]["plus_one"] == plus, name
+            assert "NAN" in got[name]["times_zero"].upper(), name
+            assert got[name]["self_equal"] == "true", name
+
+    def test_fdiv_is_an_official_escape_that_does_not_choose_zero(self):
+        self._skip("php")
+        got = {row["device"]: row for row in escape_probe()}
+        row = got["fdiv(1,0)（言語が公式に用意した回り道）"]
+        assert row["lands"] == "INF"
+        assert row["zero_chosen"] is False
+
+
+class TestConstGate:
+    """定数 `1/0` を書いたとき門が立つ位置。.NET だけが実行前に止める。"""
+
+    def test_only_dotnet_rejects_a_constant_integer_division_before_running(self):
+        got = {row["language"]: row["accepted"] for row in const_gate_probe()}
+        if got.get(".NET") == "未実施":
+            pytest.skip("csc.exe が無い環境では測らない")
+        assert got[".NET"] == "通らない"
+        for name in ("Python", "JavaScript", "Java", "PHP"):
+            assert got[name] == "通る", name
+
+    def test_dotnet_error_code_is_recorded_without_the_temp_path(self):
+        got = {row["language"]: row["note"] for row in const_gate_probe()}
+        assert "error CS0020" in got[".NET"]
+        assert "Users" not in got[".NET"]
+
+    def test_dotnet_constant_float_division_compiles_and_prints_infinity(self):
+        row = {r["language"]: r for r in const_gate_probe()}.get(".NET float")
+        if row is None or row["accepted"] == "未実施":
+            pytest.skip("csc.exe が無い環境では測らない")
+        assert row["accepted"] == "通る"
+        assert "∞" in row["note"]
+
+
 class TestArtifacts:
     def test_environment_records_every_version_used(self):
         got = environment()
-        assert set(got) == {"python", "numpy", "pandas", "sqlite", "node"}
+        assert set(got) == {"python", "numpy", "pandas", "sqlite", "node",
+                            "java", "dotnet", "php"}
         assert all(str(value) for value in got.values())
 
     def test_committed_json_matches_the_live_probe(self):
@@ -184,4 +276,5 @@ class TestArtifacts:
         assert payload["divide_by_zero"] == divide_by_zero_probe()
         assert payload["absorption"] == absorption_probe()
         assert payload["escape"] == escape_probe()
+        assert payload["const_gate"] == const_gate_probe()
         assert payload["patterns"]["zero"].startswith("0 を返す")

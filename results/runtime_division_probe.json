@@ -4,7 +4,10 @@
     "numpy": "2.5.2",
     "pandas": "3.1.2",
     "sqlite": "3.50.4",
-    "node": "v24.13.1"
+    "node": "v24.13.1",
+    "java": "17.0.20",
+    "dotnet": "4.0.30319.42000",
+    "php": "8.5.1"
   },
   "divide_by_zero": [
     {
@@ -94,6 +97,78 @@
       "verdict": "別の型",
       "matches": "transreal + clear（式ごとに型が違う）",
       "restores": "NaN → 戻らない（NaN === NaN は false）"
+    },
+    {
+      "runtime": "Java int ( / )",
+      "one_over_zero": "ArithmeticException: / by zero",
+      "zero_over_zero": "ArithmeticException: / by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "Java double ( / )",
+      "one_over_zero": "Infinity",
+      "zero_over_zero": "NaN",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "NaN → 戻らない"
+    },
+    {
+      "runtime": "Java BigDecimal",
+      "one_over_zero": "ArithmeticException: Division by zero",
+      "zero_over_zero": "ArithmeticException: Division undefined",
+      "verdict": "ゲート同じ・文言別",
+      "matches": "第四方式（実電卓と同じ型）・2 文言",
+      "restores": null
+    },
+    {
+      "runtime": ".NET int ( / )",
+      "one_over_zero": "DivideByZeroException: 0 で除算しようとしました。",
+      "zero_over_zero": "DivideByZeroException: 0 で除算しようとしました。",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": ".NET double ( / )",
+      "one_over_zero": "Infinity",
+      "zero_over_zero": "NaN",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "NaN → 戻らない"
+    },
+    {
+      "runtime": ".NET decimal ( / )",
+      "one_over_zero": "DivideByZeroException: 0 で除算しようとしました。",
+      "zero_over_zero": "DivideByZeroException: 0 で除算しようとしました。",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "PHP int ( / )",
+      "one_over_zero": "DivisionByZeroError: Division by zero",
+      "zero_over_zero": "DivisionByZeroError: Division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "PHP float ( / )",
+      "one_over_zero": "DivisionByZeroError: Division by zero",
+      "zero_over_zero": "DivisionByZeroError: Division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "PHP fdiv()",
+      "one_over_zero": "INF",
+      "zero_over_zero": "NAN",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": null
     }
   ],
   "absorption": [
@@ -126,6 +201,24 @@
       "plus_one": "NaN",
       "times_zero": "NaN",
       "self_equal": "false"
+    },
+    {
+      "element": "Infinity (java double)",
+      "plus_one": "Infinity",
+      "times_zero": "NaN",
+      "self_equal": "true"
+    },
+    {
+      "element": "Infinity (.NET double)",
+      "plus_one": "Infinity",
+      "times_zero": "NaN",
+      "self_equal": "true"
+    },
+    {
+      "element": "INF (php fdiv)",
+      "plus_one": "INF",
+      "times_zero": "NAN",
+      "self_equal": "true"
     }
   ],
   "escape": [
@@ -177,6 +270,52 @@
       "lands": "0",
       "zero_chosen": true,
       "note": "割る前に塞ぐ＝電卓の入力ゲートと同じ型"
+    },
+    {
+      "language": "PHP",
+      "device": "fdiv(1,0)（言語が公式に用意した回り道）",
+      "lands": "INF",
+      "zero_chosen": false,
+      "note": "`/` は型を問わず例外。値が要るなら別の関数を呼ぶ設計"
+    },
+    {
+      "language": "Java",
+      "device": "int を捨てて double で割る",
+      "lands": "Infinity",
+      "zero_chosen": false,
+      "note": "同じ言語の中で型だけ乗り換えると門が消える"
+    }
+  ],
+  "const_gate": [
+    {
+      "language": "Python",
+      "accepted": "通る",
+      "note": ""
+    },
+    {
+      "language": "JavaScript",
+      "accepted": "通る",
+      "note": ""
+    },
+    {
+      "language": "Java",
+      "accepted": "通る",
+      "note": ""
+    },
+    {
+      "language": ".NET",
+      "accepted": "通らない",
+      "note": "<tmp>\\ConstZero.cs(1,65): error CS0020: 定数 0 による除算です。"
+    },
+    {
+      "language": "PHP",
+      "accepted": "通る",
+      "note": "No syntax errors detected in <tmp>\\const_zero.php"
+    },
+    {
+      "language": ".NET float",
+      "accepted": "通る",
+      "note": "実行すると ∞"
     }
   ],
   "patterns": {
