@@ -757,7 +757,7 @@ N種類より少なければ鳩の巣原理により二つの入力が同じ全�
 
 回帰テスト147件（箱の比8件・スケール箱13件・固有定義14件・正規化7件・確率モデル18件・状態保持モデル15件・ブローアップ15件・Meadows16件・Meadows導出則1件・Wheels21件を含む）・15,313サブテストを2026-12-20に実行して全件成功。移設先では同じ値を比較表46件（`tests/test_division_systems.py`、台 Q / Q(√2) / Z の突合を含む）にも固定し、合わせて193件・15,313サブテストで全件成功を確認した。有限テストは一般証明の代わりではなく、実装が式と一致するかの確認である。
 
-Mathlib 系を 8 番目に登録した 2026-12-22 に再実行し、`zero_division_two_hints.py` が151件・15,319サブテスト、`tests/test_division_systems.py` が76件、ラボ全体で336件・15,319サブテストすべて成功。増えた4件は「Mathlib の約定が meadow の10公理と導出則4式を破らないこと」「台 Q で Q₀ と同じ値に着くこと」「標数 p で `1÷p = 0` に落ちること」「`a * a⁻¹ = 1` が 0 だけ落ちるので member が仮定付きであること」の固定。`Mathlib.Algebra.GroupWithZero.Defs` を遡って確認したため、条文の所在は `Field` ではなく `GroupWithZero` の層（`Nontrivial` もこの層で要求）に訂正した。同日 `tests/test_division_systems.py` の名前を係数依存から外して `…_in_every_system` に変更し、表の `GroupWithZero` と probe の `MathlibField` を 81 商で突き合わせる drift 検査を足した。2026-12-23 に源码（Defs.lean / Basic.lean）を引いて実測 4 を追加し、`zero_division_two_hints.py` が152件・15,328サブテスト、ラボ全体で338件すべて成功に更新。
+Mathlib 系を 8 番目に登録した 2026-12-22 に再実行し、`zero_division_two_hints.py` が151件・15,319サブテスト、`tests/test_division_systems.py` が76件、ラボ全体で336件・15,319サブテストすべて成功。増えた4件は「Mathlib の約定が meadow の10公理と導出則4式を破らないこと」「台 Q で Q₀ と同じ値に着くこと」「標数 p で `1÷p = 0` に落ちること」「`a * a⁻¹ = 1` が 0 だけ落ちるので member が仮定付きであること」の固定。`Mathlib.Algebra.GroupWithZero.Defs` を遡って確認したため、条文の所在は `Field` ではなく `GroupWithZero` の層（`Nontrivial` もこの層で要求）に訂正した。同日 `tests/test_division_systems.py` の名前を係数依存から外して `…_in_every_system` に変更し、表の `GroupWithZero` と probe の `MathlibField` を 81 商で突き合わせる drift 検査を足した。2026-12-23 にソースコード（Defs.lean / Basic.lean）を引いて実測 4 を追加し、`zero_division_two_hints.py` が152件・15,328サブテスト、ラボ全体で338件すべて成功に更新。
 
 ## 前回の説明の訂正
 
@@ -883,7 +883,7 @@ Q(t) の `1÷0` 観測拒否は周辺に感染しない（`zero_annihilation_bre
 
 ### 台の実測：内部は 10 進厳密、入力は黙って 16 桁、溢れは第三の扱い（2026-12-20 追加実測）
 
-「電卓の内部が丸めた値を保持しているのか捨てているのか」を、減算と桁扩增で判別した（丸めなら残差が出る）。
+「電卓の内部が丸めた値を保持しているのか捨てているのか」を、減算と桁増で判別した（丸めなら残差が出る）。
 
 | 入力 | 表示 | 二進 `double` なら |
 |---|---|---|
@@ -894,9 +894,9 @@ Q(t) の `1÷0` 観測拒否は周辺に感染しない（`zero_annihilation_bre
 | `9999999999999999 × 10 =` | **`9.999999999999999e+16`** | `2^53 = 9.007e15` 超で `1.e+17` に飛ぶ |
 | `(10^16 − 1) + 1 =` | **`1.e+16`** | 同じく `1.e+16` だが上の桁が消える |
 
-- **電卓の台は 10 進の厳密有理**（表示だけ 16〜17 桁に丸めている）。源码側もmicrosoft/calculator の `src/CalcManager/Ratpack/ratpak.h` で `BASEX = 0x80000000` / `BASEXPWR = 31L` の**多倍長有理**（分子・分母を 2 進 31 ビット digit の配列で持つ）と確認できた。`g_ratio = ceil(BASEXPWR / log2(radix)) - 1` は「内部 1 digit あたりの出力桁数」の換算。
+- **電卓の台は 10 進の厳密有理**（表示だけ 16〜17 桁に丸めている）。ソースコード側もmicrosoft/calculator の `src/CalcManager/Ratpack/ratpak.h` で `BASEX = 0x80000000` / `BASEXPWR = 31L` の**多倍長有理**（分子・分母を 2 進 31 ビット digit の配列で持つ）と確認できた。`g_ratio = ceil(BASEXPWR / log2(radix)) - 1` は「内部 1 digit あたりの出力桁数」の換算。
 - **入力は 16 桁で黙って頭打ち**：`1` + `0` を 17 回（18 桁）打っても表示は `1,000,000,000,000,000`（=10^15）、19 桁目の `9` も無効。**文言もゲートも立たない**（`disabled` は空）。`10^16 + 1` は `10^15 + 1` になった。
-- **溢れの境界**：`e+8191` を通して `e+16382` で溢れた。`binary64`（1.8e308）にも `binary128`/x87（1.2e4932）にも当てはまらない。多倍長有理の指数部が 16-bit なら 2 進 `2^32767` = 10 進 **9864 桁**で、観測された区間 `8191 < T ≤ 16382` と整合する。**正確な境界と指数部の型は未取得**（源码の `EXP` 型は未確認）。
+- **溢れの境界**：`e+8191` を通して `e+16382` で溢れた。`binary64`（1.8e308）にも `binary128`/x87（1.2e4932）にも当てはまらない。多倍長有理の指数部が 16-bit なら 2 進 `2^32767` = 10 進 **9864 桁**で、観測された区間 `8191 < T ≤ 16382` と整合する。**正確な境界と指数部の型は未取得**（ソースコードの `EXP` 型は未確認）。
 
 **読み方（ここが発見）**：電卓は壊れ方を**三通りに使い分けている**。
 
@@ -912,7 +912,7 @@ toy 電卓はこれを 3 点で再現した：`MAX_INPUT_DIGITS`（桁打ち切�
 
 **transreal との対比**：transreal は溢れという概念を持たない（台 Q の元は無限大に届かない）が、`1÷0=∞` の `∞` は「0 で割った」ときのみに届く元で、`∞×2=∞` に吸収されない。実電卓は 0 割りの 2 原因と表現域の超過を**三つの文言**に分けた。値を立てる系は溢れを元として扱う以外に表現のしようがなく、値を立てない系は溢れをゲートに載せるしかない——**区別できる失敗の総数は同じなのに、値の側で潰すか入力の側で潰すかが逆向き**になっている。
 
-**未確認**：源码の `EXP` 型と溢れの正確な境界、`IsNumberInvalid(m_numberString, MAX_EXPONENT, ...)` が `CALC_E_OVERFLOW` を出す条件（入力の桁打ち切りはこの検査を通っていない＝別の経路）、溢れ状態からの数字入力、ビルド番号。
+**未確認**：ソースコードの `EXP` 型と溢れの正確な境界、`IsNumberInvalid(m_numberString, MAX_EXPONENT, ...)` が `CALC_E_OVERFLOW` を出す条件（入力の桁打ち切りはこの検査を通っていない＝別の経路）、溢れ状態からの数字入力、ビルド番号。
 
 
 ## Mathlib の総除算をエンジンに載せる（2026-12-22）
@@ -969,7 +969,7 @@ Mathlib 列が Q₀ 列と違うのは 1 点だけ：`Nontrivial` を extends �
 ので、定理証明寄り読者向けに単独の稿として立つ。学術的な新規性は低い（Mathlib の約定が Q₀ と同じ値を
 出すのは原典の計算から読める）。**同じ検査器に外部の約定を通した**手順の側が空いている。
 
-**実測 4（源码で層を特定）**：`Mathlib/Algebra/GroupWithZero/Defs.lean`（commit 5159a47）で
+**実測 4（ソースコードで層を特定）**：`Mathlib/Algebra/GroupWithZero/Defs.lean`（commit 5159a47）で
 `class GroupWithZero … where` 節に直書きされた member は `inv_zero` と `mul_inv_cancel` の
 **2 本だけ**（いずれも `protected`）で、`inv_inv` はここに無い。`(a⁻¹)⁻¹ = a` は `Basic.lean` の
 `instance GroupWithZero.toDivisionMonoid : DivisionMonoid G₀`（L377）が `inv_inv := …` を供給して
@@ -1002,13 +1002,13 @@ Mathlib 列が Q₀ 列と違うのは 1 点だけ：`Nontrivial` を extends �
 `zero_division_two_hints.py::test_mathlib_keeps_the_restoration_laws_without_a_hypothesis` の
 docstring に同じ対応を書いた。
 
-**Lean 実機の尝试（未成就）**：ブラウザの `live.lean-lang.org/?from=mathlib`（Lean v4.38.0-rc2 +
+**Lean 実機の試行（未成立）**：ブラウザの `live.lean-lang.org/?from=mathlib`（Lean v4.38.0-rc2 +
 Latest Mathlib、myriads 経由）に 8 行の検証コードを投入して elab は走らせ、infoview の
 「All Messages ( 4)」まで到達した（件数は 3 本の `#check` と 1 本の `#eval` に対応する見立て）。
 ただし All Messages を展開すると本文が `Loading messages...` のまま解決せず、行頭にキャレットを
 置いて個別に読む試みも `ArrowDown` が効かず失敗、その後は `Error fetching goals: No connection to
 Lean.` で wasm 側が落ちた。**実機での条文表示・`norm_num` の成功判定は未取得**で、実測 4 と 5 は
-源码の照合に依っている。源码の 3 手（`div_eq_mul_inv` → `inv_zero` → `mul_zero`）で `a / 0 = 0` が
+ソースコードの照合に依っている。ソースコードの 3 手（`div_eq_mul_inv` → `inv_zero` → `mul_zero`）で `a / 0 = 0` が
 閉じる以上、`a ≠ 0` で `a / 0 * 0 = a` が壊れるのは同じ層から数行で導けるので、実機は確認作業として残る。
 
 同じ日の追試で、詰まった箇所が 1 点に絞れた：**エディタの Monaco が行をレイアウトしていない**
@@ -1023,9 +1023,9 @@ All Messages を開いても本文が `Loading messages...` のまま応答し�
 
 **未確認**：実測 2・4・5 は台 Q 上の標本検査（9 元）で、**任意の `GroupWithZero` に対する定理ではない**。
 
-## 総除算の層は 4 系の源码に同じ形で写る（2026-12-23・Level 2a）
+## 総除算の層は 4 系のソースコードに同じ形で写る（2026-12-23・Level 2a）
 
-「値を立てると (ii) を捨てる」が Mathlib 固有の短所でないことを、他の証明系の源码で当たり直した。
+「値を立てると (ii) を捨てる」が Mathlib 固有の短所でないことを、他の証明系のソースコードで当たり直した。
 原本は作業コピー（`%LOCALAPPDATA%/Temp/proofsys/`）に取り、引用した行はすべて自分の `grep` / `sed`
 で表示して確認している（エージェントの報告書経由ではなく、その報告が指した行を自分で読んだ）。
 
@@ -1077,7 +1077,7 @@ Isabelle の `field` / `linear_field` 階層、Coq の `Reals` 以外の除算�
 
 **判定**：改修の前後ではなく、**投稿経路そのものが数字を生んでいない**。基準を反響に置くなら、次の一手は
 代数の棚を伸ばすことより (a) タイトルと導入を「測った値」に見える形へ変える、(b) 5 月に効いた
-ゼロ除算入口を现在の 8 体系棚で書き直す、の順が妥当。棚の拡張（Level 2b の台拡げ）は
+ゼロ除算入口を現在の 8 体系棚で書き直す、の順が妥当。棚の拡張（Level 2b の台拡げ）は
 反響基準では優先度を下げます。
 
 

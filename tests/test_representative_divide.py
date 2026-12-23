@@ -57,7 +57,7 @@ class TestRestoration:
 
 
 class TestRationalisation:
-    """実言語の値を載せるときの丸めと拒绝の境界。"""
+    """実言語の値を載せるときの丸めと拒否の境界。"""
 
     def test_float_becomes_its_exact_binary_value(self):
         assert rational(0.1) == Fraction(3602879701896397, 36028797018963968)
