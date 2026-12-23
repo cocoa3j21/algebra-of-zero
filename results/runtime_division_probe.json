@@ -9,7 +9,9 @@
     "dotnet": "4.0.30319.42000",
     "php": "8.5.1",
     "c": "gcc 16.2.0 [c]（-O0）",
-    "cpp": "g++ 16.2.0 [c++]（-O0）"
+    "cpp": "g++ 16.2.0 [c++]（-O0）",
+    "postgres": "PostgreSQL 17.6",
+    "mysql": "MySQL 8.4.5"
   },
   "divide_by_zero": [
     {
@@ -211,6 +213,38 @@
       "verdict": "同じ型",
       "matches": "Q₀（involutive meadow）の出力形",
       "restores": null
+    },
+    {
+      "runtime": "PostgreSQL int ( / )",
+      "one_over_zero": "ERROR: division by zero",
+      "zero_over_zero": "ERROR: division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "PostgreSQL float8 ( / )",
+      "one_over_zero": "ERROR: division by zero",
+      "zero_over_zero": "ERROR: division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "MySQL ( / )",
+      "one_over_zero": "NULL（Warning (Code 1365): Division by 0）",
+      "zero_over_zero": "NULL（Warning (Code 1365): Division by 0）",
+      "verdict": "同じ型",
+      "matches": "clear（NULL＝型を知らない吸収状態）",
+      "restores": null
+    },
+    {
+      "runtime": "MySQL DIV",
+      "one_over_zero": "NULL（Warning (Code 1365): Division by 0）",
+      "zero_over_zero": "NULL（Warning (Code 1365): Division by 0）",
+      "verdict": "同じ型",
+      "matches": "clear（NULL＝型を知らない吸収状態）",
+      "restores": null
     }
   ],
   "absorption": [
@@ -267,6 +301,12 @@
       "plus_one": "inf",
       "times_zero": "nan",
       "self_equal": "true"
+    },
+    {
+      "element": "Infinity (PostgreSQL float8)",
+      "plus_one": "Infinity",
+      "times_zero": "NaN",
+      "self_equal": "t"
     }
   ],
   "escape": [
@@ -339,6 +379,20 @@
       "lands": "0",
       "zero_chosen": true,
       "note": "門が無いので除数の検査を自分のコードに書く。着地は 0"
+    },
+    {
+      "language": "PostgreSQL",
+      "device": "COALESCE(1/NULLIF(0,0), 0)",
+      "lands": "0",
+      "zero_chosen": true,
+      "note": "NULL を既定値に差し替える。着地は 0"
+    },
+    {
+      "language": "MySQL",
+      "device": "IFNULL(1/NULLIF(0,0), 0)（MySQL）",
+      "lands": "0.0000",
+      "zero_chosen": true,
+      "note": "NULL（警告つき）を既定値に差し替える。着地は 0（DECIMAL の桁付き）"
     }
   ],
   "const_gate": [

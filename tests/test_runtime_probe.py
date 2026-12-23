@@ -149,10 +149,11 @@ class TestRestoration:
 class TestEscape:
     """割らなかったことにする脱出経路が、どの値に埋まるか。"""
 
-    def test_five_devices_choose_zero_as_the_filler(self):
+    def test_seven_devices_choose_zero_as_the_filler(self):
         got = [row for row in escape_probe() if row["zero_chosen"]]
-        assert len(got) == 5
-        assert {row["language"] for row in got} == {"Python", "NumPy", "SQLite", "C"}
+        assert len(got) == 7
+        assert {row["language"] for row in got} == {"Python", "NumPy", "SQLite", "C",
+                                                    "PostgreSQL", "MySQL"}
         assert "IFNULL(1/NULLIF(0,0), 0)" in {row["device"] for row in got}
 
     def test_the_meadow_shape_is_a_sql_idiom(self):
@@ -300,6 +301,52 @@ class TestCRuntimes:
             assert "AppData" not in row["note"], row["language"]
 
 
+class TestDatabaseRuntimes:
+    """PostgreSQL / MySQL。サーバーを立ててクエリで測る（ポータブル版が無ければスキップ）。"""
+
+    def _skip(self, kind):
+        if external_data(kind)["data"] is None:
+            pytest.skip(f"{kind} が無い環境では測らない")
+
+    def test_postgres_gates_every_numeric_type_with_one_message(self):
+        """int も float8 も 0 除算は例外で塞ぐ。文言は 1 種で割れない。"""
+        self._skip("postgres")
+        for name in ("PostgreSQL int ( / )", "PostgreSQL float8 ( / )"):
+            row = rows()[name]
+            assert row["one_over_zero"] == row["zero_over_zero"] == "ERROR: division by zero", name
+            assert row["verdict"] == "ゲート 1 種", name
+            assert row["matches"] == "第四方式（実電卓と同じ型）", name
+
+    def test_postgres_has_infinity_and_nan_as_literals_only(self):
+        """0 除算では値を作れない。リテラルで立てた Infinity は吸収し、NaN は自分と等しい。"""
+        self._skip("postgres")
+        row = {r["element"]: r for r in absorption_probe()}["Infinity (PostgreSQL float8)"]
+        assert (row["plus_one"], row["times_zero"], row["self_equal"]) == ("Infinity", "NaN", "t")
+
+    def test_mysql_returns_null_with_a_warning_so_both_cases_share_one_type(self):
+        self._skip("mysql")
+        for name in ("MySQL ( / )", "MySQL DIV"):
+            row = rows()[name]
+            assert row["one_over_zero"].startswith("NULL"), name
+            assert "Warning (Code 1365): Division by 0" in row["one_over_zero"], name
+            assert row["verdict"] == "同じ型", name
+            assert row["matches"] == "clear（NULL＝型を知らない吸収状態）", name
+
+    def test_mysql_escape_picks_zero_with_decimal_scale(self):
+        self._skip("mysql")
+        row = {r["device"]: r for r in escape_probe()}["IFNULL(1/NULLIF(0,0), 0)（MySQL）"]
+        assert row["lands"] == "0.0000"
+        assert row["zero_chosen"] is True
+
+    def test_database_guards_choose_zero(self):
+        if external_data("postgres")["data"] is not None:
+            assert external_cell("postgres", "guard")["value"] == "0"
+        else:
+            pytest.skip("postgres が無い環境では測らない")
+        if external_data("mysql")["data"] is not None:
+            assert external_cell("mysql", "guard")["value"] == "0.0000"
+
+
 class TestConstGate:
     """定数 `1/0` を書いたとき門が立つ位置。止めるのは .NET と C++ の定数式だけ。"""
 
@@ -328,7 +375,7 @@ class TestArtifacts:
     def test_environment_records_every_version_used(self):
         got = environment()
         assert set(got) == {"python", "numpy", "pandas", "sqlite", "node",
-                            "java", "dotnet", "php", "c", "cpp"}
+                            "java", "dotnet", "php", "c", "cpp", "postgres", "mysql"}
         assert all(str(value) for value in got.values())
 
     def test_committed_json_matches_the_live_probe(self):

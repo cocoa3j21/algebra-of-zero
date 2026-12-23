@@ -657,7 +657,7 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 **言語横断で壊れ方を型に並べた資料は手元にも見当たらない**（未確認）。
 そして一次資料が自分の環境で取れる（追加の実機も課金も不要）。
 
-実測（`division_runtime_probe.py` と `probes/`／CPython 3.14.3・NumPy 2.5.2・pandas 3.1.2・SQLite 3.50.4・node v24.13.1・OpenJDK 17.0.20・.NET Framework csc 4.0.30319・PHP 8.5.1・GCC 16.2.0（MSYS2 MinGW-w64））：
+実測（`division_runtime_probe.py` と `probes/`／CPython 3.14.3・NumPy 2.5.2・pandas 3.1.2・SQLite 3.50.4・node v24.13.1・OpenJDK 17.0.20・.NET Framework csc 4.0.30319・PHP 8.5.1・GCC 16.2.0（MSYS2 MinGW-w64）・PostgreSQL 17.6（ポータブル版）・MySQL 8.4.5（ポータブル版））：
 
 | 実行系 | `1÷0` | `0÷0` | 比較表側で呼ぶ型 |
 |---|---|---|---|
@@ -675,6 +675,8 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 | C int（`-O0`） | プロセスが死ぬ（`0xC0000094`） | `0`（割り算命令を発行しない） | 第四方式と Q₀ の出力形が 1 式に同居 |
 | C double | `inf` | `nan` | transreal + clear |
 | C int（`-O2`） | `0` | `0` | **Q₀ の出力形**（最適化が作る） |
+| PostgreSQL int / float8（`/`） | `ERROR: division by zero` | 同上（型問わず 1 文言） | 第四方式 |
+| MySQL int（`/`）/ `DIV` | `NULL`（Warning 1365） | 同上 | clear（型なし版） |
 
 - **同じ実行系で `a÷0` と `0÷0` が別の型**（NumPy・pandas・JS）。代数側で「`0÷0` のセルを
   他式と混ぜるな」と言ったことの、実装側の同じ割れ方。
@@ -683,36 +685,47 @@ Q(t) の `0÷0` は `t÷t` であり、sh の `0÷0` は元が存在しない。
 - **NumPy の整数 floor 除算は黙って 0 を立てる**＝Q₀ と**出力形が同じ**。ただし `//` の 0 は
   商が存在しないときの埋め値なので「meadow を実装している」意味ではない（そこは書けない）。
 - **`(2÷0)×0` は全実行系で戻らない**（例外系は検査に届かない）。代数側で復元した 2 系が載せていた
-  **代表元が実装には存在しない**からで、原因は一致している。Java / .NET / PHP を足した
-  10 系統 26 行でも 0 個。
+  **代表元が実装には存在しない**からで、原因は一致している。Java / .NET / PHP / C / PostgreSQL /
+  MySQL を足した 12 系統 30 行でも 0 個。
 - **`Decimal` の 2 分類は移植されていた**：Java の `BigDecimal` が `Division by zero` と
   `Division undefined` を同じ例外クラスから出し分ける（Python と同型の区別）。.NET は int と
   decimal で `0 で除算しようとしました。` の 1 文言に揃うので、門の粒度自体は実装判断。
 - **PHP は `/` が型を問わず門で、`fdiv()` のときだけ IEEE の値を立てる**。門を回す経路を
-  言語が公式に持っている例は測った 10 系統でここだけ（C は門そのものが無い）。
+  言語が公式に持っている例は測った 12 系統でここだけ（C は門そのものが無い）。
 - **門が立つ位置も系で違う**：定数 `1 / 0` は CPython / JavaScript / Java / PHP / C / C++ を通って
   実行時に落ちるが、C# は `error CS0020: 定数 0 による除算です。` でビルドが止まる。C# でも
   `1.0 / 0.0` は定数のまま `∞` に畳まれる（型で門の位置が違う）。
 - **C は門そのものが無い**ので、`1÷0` は機械語の割り算命令がそのまま走って `0xC0000094` でプロセスが
   死ぬ一方、`0÷0` は gcc が `-O0` でも `0 / x` を `0` に畳んで命令を発行しないため例外すら出ない。
-  **同じ型・同じ演算子の式で、死ぬ方と黙る方が同居する**実行系は測った 10 系統でここだけ。`-O2` は
+  **同じ型・同じ演算子の式で、死ぬ方と黙る方が同居する**実行系は測った 12 系統でここだけ。`-O2` は
   `1÷0` も `0` に畳む（＝UB が Q₀ の出力形を作る）。逆に定数 `1/0` は `-O2` で不正命令
   `0xC000001D` になり、C++ の `constexpr int kDiv = 1 / 0;` は `error: division by zero is not a
   constant expression` でビルドが止まる。同じコンパイラで書き方 3 通りに 3 つの反応。
+- **PostgreSQL は型を問わず 1 文言で塞ぐ**（int も float8 も `ERROR: division by zero`）。IEEE の
+  特殊元は**リテラルでしか入れられない**（`'Infinity'::float8`）。`'Infinity'::float8 * 0` は `NaN` に
+  なり、PostgreSQL の `NaN` は**自分自身と等しい**（`='NaN'::float8` が `t`）——`NaN === NaN` が
+  `false` になる JS・NumPy とは逆で、「非数」の比較の答えが実装で反転する。
+- **MySQL は `SELECT` なら `NULL` を返し警告を添える**（Warning 1365: Division by 0、`/` も `DIV` も
+  同じ 1 種の型）。だが同じ式を `INSERT` すると既定 `sql_mode` の `ERROR_FOR_DIVISION_BY_ZERO` が
+  効いて `ERROR 1365` で止まる。**同じ式が「見るとき」と「入れるとき」で挙動を変える**＝門の位置が
+  言語の外側の設定にまで依存する例。
 - 吸収性は一段壊れる：`NULL = NULL` は真にならず `NULL`、`NaN === NaN` は `false`。
   値を捨てるだけでなく等値の軸まで失うので、`if x == 0` の分岐が特殊元を拾えない。
+  PostgreSQL の `NaN` が自分と等しいのは唯一の反転例（上の bullet 参照）。
 - **脱出経路の埋め値は 0 に寄る**：Python の `try/except`、NumPy の `nan_to_num`、
   SQL の慣用句 `IFNULL(a/NULLIF(b,0), 0)`、`CASE WHEN b=0 THEN 0 ELSE a/b END`、C の
-  `b ? a/b : 0` の 5 経路が 0 に着く。
+  `b ? a/b : 0`、PostgreSQL の `COALESCE(1/NULLIF(0,0), 0)`、MySQL の `IFNULL(1/NULLIF(0,0), 0)`
+  （DECIMAL の桁付き `0.0000`）の 7 経路が 0 に着く。
   着地だけ見れば Q₀（involutive meadow）の `0⁻¹=0` と同じ形。ただし**どの経路も元の `a` を返さない**
   （`2` に着いた行は 0 個）ので、これは復元ではなく回避である。代数側で復元した 2 系が載せていた
   代表元が、実装にもやはり存在しないという同じ帰結。PHP の `fdiv` と Java の型乗り換えは
-  0 でなく IEEE の特殊元に着く（計 10 経路でも `2` は 0 個）。
+  0 でなく IEEE の特殊元に着く（計 12 経路でも `2` は 0 個）。
 
 **まだ測っていない穴**：C / C++ は MSYS2 の GCC 16.2.0 だけで、**Clang と MSVC では数えていない**
 （整数 0 除算は未定義動作なので、実装が違えば結果も違ってよい。`-O2` の `1÷0 = 0` も版依存の余地がある）。
-PostgreSQL・MySQL・Excel の `#DIV/0!` は未実施。.NET は Framework 4.0 の `csc.exe` のみで、
-他の .NET 版と Mono は数え直していない。
+PostgreSQL・MySQL は 17.6 と 8.4.5 の 1 版ずつ・既定 `sql_mode` のみで、`ERROR_FOR_DIVISION_BY_ZERO` を
+外した設定や他の版は測っていない。Excel の `#DIV/0!` は未実施（手元に Excel が無い）。.NET は
+Framework 4.0 の `csc.exe` のみで、他の .NET 版と Mono は数え直していない。
 
 ### 戻さないなら載せるとどうなるか（2026-12-22・probe の反転）
 

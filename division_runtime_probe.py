@@ -24,6 +24,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import warnings
 from decimal import Decimal
 from fractions import Fraction
@@ -322,9 +323,184 @@ def _cc_stdout(kind):
     return "\n".join(lines)
 
 
+# ---- ポータブルの DB（PostgreSQL / MySQL）。1 回の実行でサーバーを 1 つ立て、終わってから落とす。
+# 0 除算の門は言語の型ではなく実装の内側にあるので、クエリを流して測る。
+
+DB_ROOTS = {
+    "postgres": [r"C:\tmp_build\pgsql\bin", r"C:\Program Files\PostgreSQL\17\bin",
+                 r"C:\Program Files\PostgreSQL\16\bin"],
+    "mysql": [r"C:\tmp_build\mysql-8.4.5-winx64\bin",
+              r"C:\Program Files\MySQL\MySQL Server 8.4\bin",
+              r"C:\Program Files\MySQL\MySQL Server 8.0\bin"],
+}
+DB_PORTS = {"postgres": 5433, "mysql": 3307}
+DB_CASES = {
+    "postgres": [
+        ("int 1/0", "SELECT 1/0"),
+        ("int 0/0", "SELECT 0/0"),
+        ("float8 1/0", "SELECT 1.0::float8/0.0::float8"),
+        ("float8 0/0", "SELECT 0.0::float8/0.0::float8"),
+        ("float8 Infinity+1", "SELECT 'Infinity'::float8+1"),
+        ("float8 Infinity*0", "SELECT 'Infinity'::float8*0"),
+        ("float8 Infinity=Infinity", "SELECT 'Infinity'::float8='Infinity'::float8"),
+        ("guard", "SELECT COALESCE(1/NULLIF(0,0),0)"),
+    ],
+    "mysql": [
+        ("int 1/0", "SELECT 1/0"),
+        ("int 0/0", "SELECT 0/0"),
+        ("DIV 1/0", "SELECT 1 DIV 0"),
+        ("DIV 0/0", "SELECT 0 DIV 0"),
+        ("guard", "SELECT IFNULL(1/NULLIF(0,0),0)"),
+    ],
+}
+
+
+def _db_bin(kind, name):
+    roots = []
+    extra = os.environ.get(f"ZERO_{kind.upper()}_BIN")
+    if extra:
+        roots.append(extra)
+    roots.extend(DB_ROOTS[kind])
+    for root in roots:
+        exe = Path(root) / f"{name}.exe"
+        if exe.is_file():
+            return str(exe)
+    return None
+
+
+def _wait_for(check, seconds):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if check():
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def _error_line(text, prefix):
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line.startswith(prefix):
+            return " ".join(line.split())
+    return " ".join((text or "").split())[-120:] or "エラー (詳細なし)"
+
+
+def _postgres_stdout():
+    initdb = _db_bin("postgres", "initdb")
+    postgres = _db_bin("postgres", "postgres")
+    psql = _db_bin("postgres", "psql")
+    isready = _db_bin("postgres", "pg_isready")
+    pg_ctl = _db_bin("postgres", "pg_ctl")
+    if not all((initdb, postgres, psql, isready)):
+        raise FileNotFoundError("PostgreSQL の bin が見つからない（C:/tmp_build/pgsql か Program Files に未展開）")
+    workdir = tempfile.mkdtemp(prefix="zero_pg_")
+    data = str(Path(workdir) / "data")
+    port = str(DB_PORTS["postgres"])
+    proc = None
+    try:
+        built = _run([initdb, "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8",
+                      "--locale=C"])
+        if built.returncode != 0:
+            raise RuntimeError("initdb 失敗: " + _error_line(built.stderr, "FATAL"))
+        proc = subprocess.Popen([postgres, "-D", data, "-p", port,
+                                 "-c", "listen_addresses=127.0.0.1"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def ready():
+            return proc.poll() is None and _run(
+                [isready, "-h", "127.0.0.1", "-p", port, "-q"]).returncode == 0
+
+        if not _wait_for(ready, 40):
+            raise RuntimeError("PostgreSQL の起動待ちがタイムアウト")
+        lines = []
+        base = [psql, "-X", "-A", "-t", "-h", "127.0.0.1", "-p", port, "-U", "postgres",
+                "-d", "postgres"]
+        version = _run(base + ["-c", "SELECT version()"]).stdout.strip()
+        lines.append("runtime\tvalue\t" + (version.split(" on ")[0] or "PostgreSQL"))
+        for label, sql in DB_CASES["postgres"]:
+            got = _run(base + ["-c", sql])
+            if got.returncode == 0:
+                lines.append(f"{label}\tvalue\t{got.stdout.strip()}")
+            else:
+                lines.append(f"{label}\traise\t{_error_line(got.stderr, 'ERROR:')}")
+        return "\n".join(lines)
+    finally:
+        if proc is not None:
+            if pg_ctl:
+                _run([pg_ctl, "-D", data, "-m", "fast", "stop"])
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _mysql_stdout():
+    mysqld = _db_bin("mysql", "mysqld")
+    mysql = _db_bin("mysql", "mysql")
+    admin = _db_bin("mysql", "mysqladmin")
+    if not all((mysqld, mysql, admin)):
+        raise FileNotFoundError("MySQL の bin が見つからない（C:/tmp_build/mysql-* か Program Files に未展開）")
+    base_dir = str(Path(mysqld).parent.parent)
+    workdir = tempfile.mkdtemp(prefix="zero_my_")
+    data = str(Path(workdir) / "data")
+    port = str(DB_PORTS["mysql"])
+    proc = None
+    try:
+        built = _run([mysqld, "--no-defaults", "--initialize-insecure",
+                      f"--basedir={base_dir}", f"--datadir={data}"])
+        if built.returncode != 0 or not Path(data).is_dir():
+            raise RuntimeError("mysqld --initialize 失敗: " + _error_line(built.stderr, "ERROR"))
+        proc = subprocess.Popen([mysqld, "--no-defaults", "--console",
+                                 f"--basedir={base_dir}", f"--datadir={data}",
+                                 f"--port={port}", "--bind-address=127.0.0.1", "--mysqlx=0"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def ready():
+            if proc.poll() is not None:
+                return False
+            return _run([admin, "--no-defaults", "-h", "127.0.0.1", "-P", port, "-u", "root",
+                         "ping"]).returncode == 0
+
+        if not _wait_for(ready, 120):
+            raise RuntimeError("MySQL の起動待ちがタイムアウト")
+        lines = []
+        base = [mysql, "--no-defaults", "-h", "127.0.0.1", "-P", port, "-u", "root",
+                "--skip-column-names", "-B"]
+        version = _run(base + ["-e", "SELECT VERSION()"]).stdout.strip()
+        lines.append(f"runtime\tvalue\tMySQL {version}")
+        for label, sql in DB_CASES["mysql"]:
+            got = _run(base + ["--show-warnings", "-e", sql])
+            if got.returncode != 0:
+                lines.append(f"{label}\traise\t{_error_line(got.stderr, 'ERROR')}")
+                continue
+            # --show-warnings は警告を stderr でなく stdout の 2 行目以降に出す。
+            out = got.stdout.splitlines()
+            value = out[0].strip() if out else ""
+            warn = _error_line("\n".join(out[1:]), "Warning")
+            note = warn if warn.startswith("Warning") else ""
+            lines.append(f"{label}\tvalue\t{value}\t{note}".rstrip())
+        return "\n".join(lines)
+    finally:
+        if proc is not None:
+            _run([admin, "--no-defaults", "-h", "127.0.0.1", "-P", port, "-u", "root",
+                  "shutdown"])
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _db_stdout(kind):
+    return _postgres_stdout() if kind == "postgres" else _mysql_stdout()
+
+
 def _external_stdout(kind):
     if kind in CC_KINDS:
         return _cc_stdout(kind)
+    if kind in DB_ROOTS:
+        return _db_stdout(kind)
     source = PROBE_DIR / EXTERNAL_SOURCES[kind]
     if not source.is_file():
         raise FileNotFoundError(f"{source} が無い")
@@ -408,6 +584,10 @@ def external_division_rows():
         ("C++ double ( / )", "cpp", "double 1.0/0.0", "double 0.0/0.0",
          "double (2.0/0.0)*0.0"),
         ("C int ( / ) -O2", "c_o2", "int 1/0", "int 0/0", None),
+        ("PostgreSQL int ( / )", "postgres", "int 1/0", "int 0/0", None),
+        ("PostgreSQL float8 ( / )", "postgres", "float8 1/0", "float8 0/0", None),
+        ("MySQL ( / )", "mysql", "int 1/0", "int 0/0", None),
+        ("MySQL DIV", "mysql", "DIV 1/0", "DIV 0/0", None),
     ]
     rows = []
     for name, kind, one_key, zero_key, restore_key in cases:
@@ -434,6 +614,8 @@ def external_absorption_rows():
         ("INF (php fdiv)", "php", "INF+1", "INF*0", "INF == INF"),
         ("inf (C double)", "c", "double Infinity+1.0", "double Infinity*0.0",
          "Infinity == Infinity"),
+        ("Infinity (PostgreSQL float8)", "postgres", "float8 Infinity+1", "float8 Infinity*0",
+         "float8 Infinity=Infinity"),
     ]
     rows = []
     for name, kind, plus, times, equal in cases:
@@ -733,6 +915,14 @@ def escape_probe():
         add("C", "b ? a/b : 0（自分で分岐を書く）",
             lambda: external_cell("c", "guard int 1/0")["value"],
             "門が無いので除数の検査を自分のコードに書く。着地は 0")
+    if external_data("postgres")["data"] is not None:
+        add("PostgreSQL", "COALESCE(1/NULLIF(0,0), 0)",
+            lambda: external_cell("postgres", "guard")["value"],
+            "NULL を既定値に差し替える。着地は 0")
+    if external_data("mysql")["data"] is not None:
+        add("MySQL", "IFNULL(1/NULLIF(0,0), 0)（MySQL）",
+            lambda: external_cell("mysql", "guard")["value"],
+            "NULL（警告つき）を既定値に差し替える。着地は 0（DECIMAL の桁付き）")
     return rows
 
 
@@ -758,7 +948,9 @@ def environment():
             "dotnet": _external_version("dotnet"),
             "php": _external_version("php"),
             "c": _external_version("c"),
-            "cpp": _external_version("cpp")}
+            "cpp": _external_version("cpp"),
+            "postgres": _external_version("postgres"),
+            "mysql": _external_version("mysql")}
 
 
 def _external_version(kind):
