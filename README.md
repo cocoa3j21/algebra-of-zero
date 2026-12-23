@@ -413,7 +413,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_runtime_probe.p
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_runtime_probe.py --json results/runtime_division_probe.json
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_representative.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python division_representative.py --json results/representative_division.json
-PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q      # 359件・15,328サブテスト（2026-12-23）
+PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q      # 364件・15,328サブテスト（2026-12-23）
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python -m pytest -q tests/test_division_systems.py zero_division_two_hints.py      # 230件（表 78＋法則 152）
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python calculator_zero_toy.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
@@ -438,6 +438,9 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 python ring_probe.py
 | `interpolation_split_probe.py` | 補間と「目印で群に分ける」の最小実演。小さな 3-CNF（変数6・節4・2群）で「a=1 の分割計算＝直接計算」「a=0 の答えを補間で読み戻す」を確かめる。分離できる点は1つだけという壁も見せる |
 | `tests/test_interpolation_split_probe.py` | その検証 5件（分割と直接の一致・補間が #SAT に戻る・定数項が元の変数・次数が 3×節数 以下で時に 1 超・節の割り当て違いでも答え同じ） |
 | `results/interpolation_split_probe.json` | 最小実演の実測表（seed ごとの #SAT・H(1)・補間値・曲線の次数） |
+| `sat_threshold_probe.py` | 3-SAT の探索手数を節の密度で振る実測。素朴なバックトラックの節点数が n=12 で密度4.5〜5に山になり密度6で減り始める。小さい盤では山が右（6.0）に寄る |
+| `tests/test_sat_threshold_probe.py` | その検証 5件（全8節は UNSAT・1節は SAT・節点は探索木の上限内・同じ seed で同じ式・高密度側で SAT 率が下がる） |
+| `results/sat_threshold_probe.json` | 実測表（n・密度ごとの SAT 率と節点中央値/最大・秒） |
 | `tests/test_division_systems.py` | 比較表と追加照合を固定する 76件（`SYSTEMS` の登録突合、JSON drift、台 Q / Q(√2) / Z、sh の列照合・代表式の極・有限元上の加法と乗法、clear の消去伝播、0 の代表元の復元率を含む） |
 | `tests/test_calculator_gate.py` | 入力ゲートと消去範囲の検証 36件（既存の実電卓実測準拠の経路、C/CE の左辺・入力・履歴・メモリ、clear の吸収状態との区別） |
 | `tests/test_ring_probe.py` | 台の 3 条件の分離 31件（0 は全台で取消不可能、`Z` は nonzero=cancel が立ち cancel=unit が壊れる、合成数 `Z/n` は零因子が残り、壊れた組の機構分解と一意解/複数解の同値性） |
