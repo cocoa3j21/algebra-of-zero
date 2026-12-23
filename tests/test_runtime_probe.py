@@ -1,0 +1,187 @@
+"""`division_runtime_probe` の実測を落ちつけるテスト。
+
+バージョンで挙動が変わる前提なので、**今の環境で何が観測されたか**を固定する。
+NumPy / pandas / node が無い環境では該当テストをスキップして、例外系だけ検証する。
+"""
+
+import json
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from division_runtime_probe import (absorption_probe, attempt, divide_by_zero_probe,
+                                    environment, escape_probe, node_data, verdict)
+
+try:
+    import numpy
+except ImportError:
+    numpy = None
+
+try:
+    import pandas
+except ImportError:
+    pandas = None
+
+
+def rows():
+    return {row["runtime"]: row for row in divide_by_zero_probe()}
+
+
+def cell(call):
+    return attempt(call)
+
+
+class TestGates:
+    """値を立てる前に塞ぐ系。実電卓の第四方式と同じ型に入る。"""
+
+    @pytest.mark.parametrize("call", [lambda: 1 / 0, lambda: 1.0 / 0.0,
+                                      lambda: complex(1, 0) / complex(0, 0),
+                                      lambda: Fraction(1) / Fraction(0)])
+    def test_cpython_raises_rather_than_returning_ieee_inf(self, call):
+        got = cell(call)
+        assert got["status"] == "例外"
+        assert got["category"] == "gate"
+
+    def test_cpython_float_is_not_plain_ieee_754(self):
+        """IEEE 754 は 1÷0 を inf で黙るが、CPython は選ぶ方を変えている。"""
+        assert cell(lambda: 1.0 / 0.0)["detail"].startswith("ZeroDivisionError")
+        assert cell(lambda: float("inf") * 0)["shown"] == "nan"
+
+    def test_decimal_splits_the_two_zero_cases_into_two_fruits(self):
+        """`DivisionByZero` と `DivisionUndefined` の 2 分類＝実電卓の 2 文言と同じ区別。"""
+        one = cell(lambda: Decimal(1) / Decimal(0))
+        zero = cell(lambda: Decimal(0) / Decimal(0))
+        assert (one["category"], zero["category"]) == ("gate", "gate")
+        assert "DivisionByZero" in one["detail"]
+        assert "DivisionUndefined" in zero["detail"]
+        assert verdict(one, zero) == "ゲート同じ・文言別"
+        assert rows()["decimal.Decimal"]["matches"] == "第四方式（実電卓と同じ型）・2 文言"
+
+
+class TestSilentValues:
+    """黙って特殊元を立てる系。`a÷0` と `0÷0` で型が違うのが主眼。"""
+
+    @pytest.mark.skipif(numpy is None, reason="numpy が無い環境では測らない")
+    def test_numpy_float_division_returns_two_different_kinds(self):
+        row = rows()["numpy float64 ( / )"]
+        assert row["one_over_zero"] == "inf（RuntimeWarning）"
+        assert row["zero_over_zero"] == "nan（RuntimeWarning）"
+        assert row["verdict"] == "別の型"
+        assert row["matches"] == "transreal + clear（式ごとに型が違う）"
+
+    @pytest.mark.skipif(numpy is None, reason="numpy が無い環境では測らない")
+    def test_numpy_integer_floor_division_lands_on_the_meadow_shape(self):
+        """`1//0` も `0//0` も 0。警告は出るが値は返るので、Q₀ の出力形と同じ並びになる。
+
+        床除算の 0 は商の代替（埋め値）なので、meadow を実装している主張には使えない。
+        """
+        row = rows()["numpy int64 ( // )"]
+        assert row["one_over_zero"] == row["zero_over_zero"] == "0（RuntimeWarning）"
+        assert row["verdict"] == "同じ型"
+        assert row["matches"] == "Q₀（involutive meadow）の出力形"
+
+    @pytest.mark.skipif(pandas is None, reason="pandas が無い環境では測らない")
+    def test_pandas_silences_the_warning_numpy_emits(self):
+        row = rows()["pandas Series ( / )"]
+        assert row["one_over_zero"] == "inf" and row["zero_over_zero"] == "nan"
+        assert "Warning" not in row["one_over_zero"]
+
+    def test_sqlite_answers_with_null_and_no_complaint(self):
+        row = rows()["SQLite 3"]
+        assert row["one_over_zero"] == row["zero_over_zero"] == "NULL"
+        assert row["matches"] == "clear（NULL＝型を知らない吸収状態）"
+
+    @pytest.mark.skipif(node_data() is None, reason="node が無い環境では測らない")
+    def test_javascript_numbers_are_silent_but_bigint_raises(self):
+        row = rows()["JavaScript (node)"]
+        assert row["one_over_zero"].startswith("Infinity")
+        assert "RangeError" in row["one_over_zero"]
+        assert row["zero_over_zero"] == "NaN"
+
+
+class TestAbsorption:
+    """特殊元が後続を呑むか、自分と等しいか。"""
+
+    def test_nan_absorbs_and_refuses_self_equality(self):
+        got = {row["element"]: row for row in absorption_probe()}["float nan"]
+        assert (got["plus_one"], got["times_zero"], got["self_equal"]) == ("nan", "nan", "False")
+
+    def test_infinity_absorbs_addition_but_zero_pulls_it_down(self):
+        got = {row["element"]: row for row in absorption_probe()}["float inf"]
+        assert got["plus_one"] == "inf"
+        assert got["times_zero"] == "nan"
+        assert got["self_equal"] == "True"
+
+    def test_sql_null_breaks_the_comparison_axis_too(self):
+        """`NULL = NULL` が真にならない。clear の吸収状態より一段強く、等値まで失う。"""
+        got = {row["element"]: row for row in absorption_probe()}["NULL (sqlite)"]
+        assert (got["plus_one"], got["times_zero"], got["self_equal"]) == ("NULL", "NULL", "NULL")
+
+    @pytest.mark.skipif(numpy is None, reason="numpy が無い環境では測らない")
+    def test_the_meadow_shaped_zero_does_not_absorb(self):
+        """`1//0` が返した 0 は普通の 0 なので、+1 で 1 に戻り自分と等しい。"""
+        got = {row["element"]: row for row in absorption_probe()}["numpy int64 ( // ) の 0"]
+        assert (got["plus_one"], got["times_zero"], got["self_equal"]) == ("1", "0", "True")
+
+    @pytest.mark.skipif(node_data() is None, reason="node が無い環境では測らない")
+    def test_javascript_nan_matches_the_python_nan_shape(self):
+        got = {row["element"]: row for row in absorption_probe()}["NaN (javascript)"]
+        assert (got["plus_one"], got["times_zero"], got["self_equal"]) == ("NaN", "NaN", "false")
+
+
+class TestRestoration:
+    """要求 (ii) `b·(a÷b)=a` が実装で回復するか。代表元が載っていないので全滅する。"""
+
+    def test_no_runtime_pulls_the_original_number_back(self):
+        for row in divide_by_zero_probe():
+            restores = row["restores"]
+            assert restores is None or "戻らない" in restores, row["runtime"]
+
+    def test_the_exception_runtimes_do_not_even_reach_the_check(self):
+        for name in ("CPython int", "CPython float", "complex", "fractions.Fraction",
+                     "decimal.Decimal"):
+            assert rows()[name]["restores"] is None
+
+
+class TestEscape:
+    """割らなかったことにする脱出経路が、どの値に埋まるか。"""
+
+    def test_four_devices_choose_zero_as_the_filler(self):
+        got = [row for row in escape_probe() if row["zero_chosen"]]
+        assert len(got) == 4
+        assert {row["language"] for row in got} == {"Python", "NumPy", "SQLite"}
+        assert "IFNULL(1/NULLIF(0,0), 0)" in {row["device"] for row in got}
+
+    def test_the_meadow_shape_is_a_sql_idiom(self):
+        """`IFNULL(a/NULLIF(b,0), 0)` は慣用句で、着地は 0＝Q₀ の埋め値と同じ形。"""
+        row = {r["device"]: r for r in escape_probe()}["IFNULL(1/NULLIF(0,0), 0)"]
+        assert row["lands"] == "0"
+        assert row["zero_chosen"] is True
+
+    def test_no_escape_device_returns_the_original_number(self):
+        for row in escape_probe():
+            assert not row["lands"].startswith("2"), row["device"]
+
+    def test_null_and_nan_escapes_do_not_pick_zero(self):
+        got = {row["device"]: row["lands"] for row in escape_probe()}
+        assert got["1/NULLIF(0,0)（慣用句）"] == "NULL"
+        assert got["np.errstate + np.where で nan"] == "nan"
+
+
+class TestArtifacts:
+    def test_environment_records_every_version_used(self):
+        got = environment()
+        assert set(got) == {"python", "numpy", "pandas", "sqlite", "node"}
+        assert all(str(value) for value in got.values())
+
+    def test_committed_json_matches_the_live_probe(self):
+        """環境番号節を除いて突合する（バージョンは実行毎に変わってよい）。"""
+        path = (Path(__file__).resolve().parent.parent / "results"
+                / "runtime_division_probe.json")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        assert payload["divide_by_zero"] == divide_by_zero_probe()
+        assert payload["absorption"] == absorption_probe()
+        assert payload["escape"] == escape_probe()
+        assert payload["patterns"]["zero"].startswith("0 を返す")

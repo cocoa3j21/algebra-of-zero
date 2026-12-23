@@ -1,0 +1,190 @@
+{
+  "environment": {
+    "python": "3.14.3",
+    "numpy": "2.5.2",
+    "pandas": "3.1.2",
+    "sqlite": "3.50.4",
+    "node": "v24.13.1"
+  },
+  "divide_by_zero": [
+    {
+      "runtime": "CPython int",
+      "one_over_zero": "ZeroDivisionError: division by zero",
+      "zero_over_zero": "ZeroDivisionError: division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "CPython float",
+      "one_over_zero": "ZeroDivisionError: division by zero",
+      "zero_over_zero": "ZeroDivisionError: division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "complex",
+      "one_over_zero": "ZeroDivisionError: division by zero",
+      "zero_over_zero": "ZeroDivisionError: division by zero",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "fractions.Fraction",
+      "one_over_zero": "ZeroDivisionError: Fraction(1, 0)",
+      "zero_over_zero": "ZeroDivisionError: Fraction(1, 0)",
+      "verdict": "ゲート 1 種",
+      "matches": "第四方式（実電卓と同じ型）",
+      "restores": null
+    },
+    {
+      "runtime": "decimal.Decimal",
+      "one_over_zero": "DivisionByZero: [<class 'decimal.DivisionByZero'>]",
+      "zero_over_zero": "InvalidOperation: [<class 'decimal.DivisionUndefined'>]",
+      "verdict": "ゲート同じ・文言別",
+      "matches": "第四方式（実電卓と同じ型）・2 文言",
+      "restores": null
+    },
+    {
+      "runtime": "numpy float64 ( / )",
+      "one_over_zero": "inf（RuntimeWarning）",
+      "zero_over_zero": "nan（RuntimeWarning）",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "nan（RuntimeWarning） → 戻らない"
+    },
+    {
+      "runtime": "numpy int64 ( / )",
+      "one_over_zero": "inf（RuntimeWarning）",
+      "zero_over_zero": "nan（RuntimeWarning）",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "nan（RuntimeWarning） → 戻らない"
+    },
+    {
+      "runtime": "numpy int64 ( // )",
+      "one_over_zero": "0（RuntimeWarning）",
+      "zero_over_zero": "0（RuntimeWarning）",
+      "verdict": "同じ型",
+      "matches": "Q₀（involutive meadow）の出力形",
+      "restores": "0（RuntimeWarning） → 戻らない"
+    },
+    {
+      "runtime": "pandas Series ( / )",
+      "one_over_zero": "inf",
+      "zero_over_zero": "nan",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "nan → 戻らない"
+    },
+    {
+      "runtime": "SQLite 3",
+      "one_over_zero": "NULL",
+      "zero_over_zero": "NULL",
+      "verdict": "同じ型",
+      "matches": "clear（NULL＝型を知らない吸収状態）",
+      "restores": "NULL → 戻らない"
+    },
+    {
+      "runtime": "JavaScript (node)",
+      "one_over_zero": "Infinity / bigint RangeError: Division by zero",
+      "zero_over_zero": "NaN",
+      "verdict": "別の型",
+      "matches": "transreal + clear（式ごとに型が違う）",
+      "restores": "NaN → 戻らない（NaN === NaN は false）"
+    }
+  ],
+  "absorption": [
+    {
+      "element": "float inf",
+      "plus_one": "inf",
+      "times_zero": "nan",
+      "self_equal": "True"
+    },
+    {
+      "element": "float nan",
+      "plus_one": "nan",
+      "times_zero": "nan",
+      "self_equal": "False"
+    },
+    {
+      "element": "numpy int64 ( // ) の 0",
+      "plus_one": "1",
+      "times_zero": "0",
+      "self_equal": "True"
+    },
+    {
+      "element": "NULL (sqlite)",
+      "plus_one": "NULL",
+      "times_zero": "NULL",
+      "self_equal": "NULL"
+    },
+    {
+      "element": "NaN (javascript)",
+      "plus_one": "NaN",
+      "times_zero": "NaN",
+      "self_equal": "false"
+    }
+  ],
+  "escape": [
+    {
+      "language": "Python",
+      "device": "try / except で 0 に着地",
+      "lands": "0",
+      "zero_chosen": true,
+      "note": "例外を握り潰して 0 を代入（電卓の `=` 押し直しの 0 着地に対応）"
+    },
+    {
+      "language": "Python",
+      "device": "if b else None",
+      "lands": "NULL",
+      "zero_chosen": false,
+      "note": "型を失う（以後の演算が壊れる）"
+    },
+    {
+      "language": "NumPy",
+      "device": "np.errstate + np.where で nan",
+      "lands": "nan",
+      "zero_chosen": false,
+      "note": "警告を黙らせて nan を埋める"
+    },
+    {
+      "language": "NumPy",
+      "device": "np.nan_to_num で 0",
+      "lands": "0.0",
+      "zero_chosen": true,
+      "note": "nan を 0 に潰す"
+    },
+    {
+      "language": "SQLite",
+      "device": "1/NULLIF(0,0)（慣用句）",
+      "lands": "NULL",
+      "zero_chosen": false,
+      "note": "NULL が返る（除数を無にする）"
+    },
+    {
+      "language": "SQLite",
+      "device": "IFNULL(1/NULLIF(0,0), 0)",
+      "lands": "0",
+      "zero_chosen": true,
+      "note": "既定値に 0 を選ぶ＝Q₀ の埋め値と同じ着地"
+    },
+    {
+      "language": "SQLite",
+      "device": "CASE WHEN で分岐して 0",
+      "lands": "0",
+      "zero_chosen": true,
+      "note": "割る前に塞ぐ＝電卓の入力ゲートと同じ型"
+    }
+  ],
+  "patterns": {
+    "gate": "例外で塞ぐ＝実電卓の入力ゲートと同じ型（第四方式）",
+    "zero": "0 を返す＝Q₀（involutive meadow）の出力形",
+    "infinity": "無限大を立てる＝transreal の ±∞ / wheels の ⊙ 側",
+    "nan": "非数を立てる＝clear の吸収状態",
+    "null": "黙って無を返す＝clear の吸収状態の型なし版",
+    "other": "型付け不能（実測値を見る）"
+  }
+}

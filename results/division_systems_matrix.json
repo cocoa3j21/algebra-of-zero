@@ -1,0 +1,215 @@
+{
+  "labels": {
+    "Q0": "Q₀（involutive meadow）",
+    "mathlib": "Mathlib `GroupWithZero`（Lean 4）",
+    "Qa": "Q_a（common meadow）",
+    "wheel": "wheels ⊙_S Q",
+    "transreal": "transreal Rᵀ（Anderson ら）",
+    "Q(t)": "Q(t) 共有揺らぎ",
+    "sh": "`*ℝ` + sh（非標準解析）",
+    "clear": "clear（盤面全消し）"
+  },
+  "matrix": {
+    "Q0": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "0",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "0",
+      "two_times_zero_over_zero": "0",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たす"
+      ],
+      "zero_over_zero_one_needs": "系を自明化しなければならない"
+    },
+    "mathlib": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "0",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "0",
+      "two_times_zero_over_zero": "0",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たす"
+      ],
+      "zero_over_zero_one_needs": "`inv_zero` と `mul_inv_cancel` は両方 typeclass の member。掛け戻しの方は `a ≠ 0` を仮定に取らないと書けないが、掛けた元に戻す式は仮定なしで定理。`Nontrivial` を extends するので自明化に逃げられない"
+    },
+    "Qa": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "a",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "a",
+      "two_times_zero_over_zero": "a",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [
+        "a"
+      ],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たさない"
+      ],
+      "zero_over_zero_one_needs": "追加値 a を 1 と同一視すれば自明化"
+    },
+    "wheel": {
+      "six_divided_by_three": "[6,3]",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "[0,0]",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "[1,0]",
+      "two_times_zero_over_zero": "[0,0]",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [
+        "⊥",
+        "∞"
+      ],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たさない"
+      ],
+      "zero_over_zero_one_needs": "S に 0 を入れれば自明 wheel"
+    },
+    "transreal": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "Φ",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "∞",
+      "two_times_zero_over_zero": "Φ",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [
+        "∞",
+        "−∞",
+        "Φ"
+      ],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たさない"
+      ],
+      "zero_over_zero_one_needs": "Φ を 1 と同一視すれば自明化（[A15] Φ×a=Φ が [A14] 1×a=a と衝突）"
+    },
+    "Q(t)": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "1",
+      "zero_divided_by_zero_is_one": true,
+      "one_divided_by_zero": "観測拒否",
+      "two_times_zero_over_zero": "2",
+      "representative_restoration": "t で 2/2 復元（厳密 2/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たす(商は観測拒否)",
+        "0÷0:満たす"
+      ],
+      "zero_over_zero_one_needs": "分子と分母に同じ揺らぎ t を共有させる規約"
+    },
+    "sh": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "値を返さない",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "値を返さない",
+      "two_times_zero_over_zero": "値を返さない",
+      "representative_restoration": "ε で 2/2 復元（厳密 2/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:値を返さない",
+        "0÷0:値を返さない"
+      ],
+      "zero_over_zero_one_needs": "0÷0 は元が存在しない。1 を言うには 0 を 0 でない無限小 ε に差し替える（`ε÷ε=1`）"
+    },
+    "clear": {
+      "six_divided_by_three": "2",
+      "six_divided_by_three_is_two": true,
+      "zero_divided_by_zero": "盤面消去",
+      "zero_divided_by_zero_is_one": false,
+      "one_divided_by_zero": "盤面消去",
+      "two_times_zero_over_zero": "盤面消去",
+      "representative_restoration": "0 で 0/2 復元（厳密 0/2）",
+      "inverse_holds_for_nonzero_divisors": true,
+      "zero_annihilation_breaks_at": [],
+      "solution_set_by_equation": [
+        "6÷3:一意",
+        "0÷3:一意",
+        "3÷0:空",
+        "0÷0:全域"
+      ],
+      "returned_value_solves_equation": [
+        "6÷3:満たす",
+        "0÷3:満たす",
+        "3÷0:満たさない",
+        "0÷0:満たさない"
+      ],
+      "zero_over_zero_one_needs": "盤面を捨てた時点で値が無い。1 を言うには消えた盤面を復活させる別 sort が要る"
+    }
+  }
+}

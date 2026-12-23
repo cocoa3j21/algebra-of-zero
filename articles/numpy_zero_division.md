@@ -1,0 +1,175 @@
+# [2,3,4] / [0,1,0] が返すもの — NumPy で 0 で割ったときに情報が消えるを実測する
+
+実測環境: CPython 3.14.3 / NumPy 2.5.2 / pandas 3.1.2 / SQLite 3.50.4 / node v24.13.1（Windows 11）。
+以下に置く数値と出力は、すべて上の環境で自分の手を動かして得たもの。推測は推測と分かるように書く。
+
+## まずこれだけ再現する
+
+分母がたまたま 0 になる、というだけの話である。
+
+```python
+import numpy as np
+
+a = np.array([2, 3, 4], dtype=np.float64)
+b = np.array([0, 1, 0], dtype=np.float64)
+
+q = a / b
+print("q =", q)
+print("q*b =", q * b)
+```
+
+出力は次のとおり（警告が 2 行出る。これは `python -c` で実行したときの表示で、ファイルとして走らせれば `<string>` の位置がファイル名になる）。
+
+```
+<string>:6: RuntimeWarning: divide by zero encountered in divide
+<string>:8: RuntimeWarning: invalid value encountered in multiply
+q = [inf  3. inf]
+q*b = [nan  3. nan]
+```
+
+`inf` が問題というより、**掛け戻した瞬間に `nan` になって元の `2` と `4` が二度と出てこない**のが効いてくる。`3` の位置だけが助かっている。割った結果は数を返すのに、その数を元の 0 で掛け戻すと情報を失う。この非対称が、以下で実行系ごとに形を変えて現れる。
+
+整数でも同じである。`dtype=np.int64` で `/` を打つと商は float 配列になり、同じく `[inf 3. inf]`、掛け戻しは `[nan 3. nan]`（実測）。
+
+## 壊れ方は実行系で揃っていない
+
+同じ `1÷0` と `0÷0` を、6 系統 12 行で測った。例外で止まる系もあれば、黙って値を返す系もある。
+
+| 実行系 | `1÷0` | `0÷0` | 型の分岐 | 掛け戻し `(2÷0)×0` |
+|---|---|---|---|---|
+| CPython int | `ZeroDivisionError: division by zero` | `ZeroDivisionError: division by zero` | ゲート 1 種 | 例外で掛け算に届かない |
+| CPython float | `ZeroDivisionError: division by zero` | 同上 | ゲート 1 種 | 同上 |
+| complex | `ZeroDivisionError: division by zero` | 同上 | ゲート 1 種 | 同上 |
+| `fractions.Fraction` | `ZeroDivisionError: Fraction(1, 0)` | 同上 | ゲート 1 種 | 同上 |
+| `decimal.Decimal` | `DivisionByZero` | `InvalidOperation`（`DivisionUndefined`） | **ゲート同じ・文言別** | 例外 |
+| NumPy float64（`/`） | `inf`（RuntimeWarning） | `nan`（RuntimeWarning） | **別の型** | `nan` → 戻らない |
+| NumPy int64（`/`） | `inf`（RuntimeWarning） | `nan`（RuntimeWarning） | **別の型** | `nan` → 戻らない |
+| NumPy int64（`//`） | `0`（RuntimeWarning） | `0`（RuntimeWarning） | 同じ型 | `0` → 戻らない |
+| pandas Series（`/`） | `inf` | `nan` | **別の型**（警告も出ない） | `nan` → 戻らない |
+| SQLite 3 | `NULL` | `NULL` | 同じ型 | `NULL` → 戻らない |
+| JavaScript Number | `Infinity` | `NaN` | **別の型** | `NaN` → 戻らない |
+| JavaScript BigInt | `RangeError: Division by zero` | `RangeError: Division by zero` | ゲート 1 種 | 例外で掛け算に届かない |
+
+表を読み下すと 3 点見える。
+
+- **`(2÷0)×0 = 2` に戻った実行系は 0 個**。値を返した系は `nan` / `NULL` / `0` に潰れ、例外系は掛け算まで到達しない。
+- **pandas は沈黙する**。NumPy が `RuntimeWarning` を出すところで、Series 同士の `/` は警告すら出さない（実測）。データ処理に 0 が紛れ込んでも音がしない。
+- **NumPy の整数 floor 除算 `//` は警告だけ出して `0` を返す**。`np.array([2,3,4]) // np.array([0,1,0])` → `[0 3 0]`、掛け戻しても `[0 3 0]`。この `0` は商が存在しないときの埋め値であって、`0⁻¹ = 0` を持つ環を意図して載せている意味はない。書けるのは**出力の形が一致する**ところまでである。
+
+## 分断の軸は「0 で割ったか」より「分子も 0 だったか」
+
+NumPy・pandas・JavaScript の 3 系では、**同じ実行系の中にいるのに `a÷0` と `0÷0` が別の型に乗る**。
+
+```python
+q1 = np.float64(1) / np.float64(0)  # RuntimeWarning: divide by zero encountered in scalar divide
+q2 = np.float64(0) / np.float64(0)  # RuntimeWarning: invalid value encountered in scalar divide
+print(repr(q1), repr(q2))
+# np.float64(inf) np.float64(nan)
+```
+
+`inf` は大きさが発散した値のたぐいで、`nan` は値そのものを捨てる状態。この 2 つは性質が違う。吸収性を 1 歩ずつ測ると次のとおりになった。
+
+```
+float inf: +1 → inf / ×0 → nan / x == x → True
+float nan: +1 → nan / ×0 → nan / x == x → False
+numpy int64 ( // ) の 0: +1 → 1 / ×0 → 0 / x == x → True
+NULL (sqlite): +1 → NULL / ×0 → NULL / x == x → NULL
+NaN (javascript): +1 → NaN / ×0 → NaN / x == x → false
+```
+
+`NaN === NaN` が `false`、SQLite の `NULL = NULL` は真にならず `NULL`。つまり値を捨てるだけでなく**等値の軸まで失う**ので、`if x == 0:` のような分岐が特殊元を拾えない。後段のフィルタや結合キーで黙って取りこぼす。
+
+`division_runtime_probe.py` は同じセクションにもう 1 例出す。NumPy の `//` が返す `0` だけで、この列で唯一 `+1 → 1` になる。**他の 4 つが後続演算を呑むのに対して、これはただの数である**。だから「`0` を返すから安全」とは言えない（上の表で元の `2` に戻らないのもこの列）。
+
+その一方で、CPython も Decimal も SQLite も `a÷0` と `0÷0` を同じ型にまとめている。この差は、実装側が場合分けを書いたかどうかの話ではないか（機構は未追跡）。NumPy は IEEE 754 の結果を配列にそのまま載せるため 2 通りに分かれ、CPython は 1 個の例外で塞ぐ方を選んでいる。Decimal は真ん中で、同じ例外階層のうち**メッセージだけを 2 通りに分けている**（`DivisionByZero` と `DivisionUndefined`）。型が分かれる手前の状態である。
+
+実務的な帰結は単純で、`fillna` や埋め値を当てる前に、**自分の系が `a÷0` と `0÷0` を区別しているかを確認する**必要がある。区別している系で `inf` と `nan` を同じ扱いにすると、意味の違う 2 群を 1 つに潰す。
+
+## 脱出経路は元を返していない。埋めているだけ
+
+0 で割ると困るので、割らなかったことにする書き方が広くある。どこに埋まるかを数えた。
+
+| 経路 | 着地 | 0 を選んでいる | 元の `a`（= 2）が戻る |
+|---|---|---|---|
+| Python `try / except ZeroDivisionError: return 0` | `0` | はい | いいえ |
+| Python `(2 / 0) if b else None` | `None` | いいえ | いいえ |
+| NumPy `errstate` + `np.where(b != 0, q, nan)` | `nan` | いいえ | いいえ |
+| NumPy ↑ + `np.nan_to_num` | `0.0` | はい | いいえ |
+| SQLite `SELECT a / NULLIF(b, 0)` | `NULL` | いいえ | いいえ |
+| SQLite `SELECT IFNULL(a / NULLIF(b, 0), 0)` | `0` | はい | いいえ |
+| SQLite `CASE WHEN b = 0 THEN 0 ELSE a / b END` | `0` | はい | いいえ |
+
+SQL の `IFNULL(a / NULLIF(b, 0), 0)` は定石としてそのまま書かれる形だ。`a = 2, b = 0` の行を作って測ると:
+
+```
+select a/b                                        -> [(None,)]
+select a/NULLIF(b,0)                              -> [(None,)]
+select ifnull(a/NULLIF(b,0), 0)                   -> [(0,)]
+select case when b=0 then 0 else a/b end          -> [(0,)]
+select null = null                                -> [(None,)]
+```
+
+**埋め値に 0 を選ぶ経路が 4 つ揃った**。だが元の `a` に着いた行は 0 個である。2 を入れて 0 か NULL が出てくるので、これは復元ではなく回避。分母が 0 のときに「その行の値はいくらなのか」を、実装は答えとして持っていない。
+
+もう 1 つ、`np.nan_to_num` は単品では 0 に着かない。既定は `inf` を float の最大値に潰す。
+
+```python
+q = np.array([2., 3., 4.]) / np.array([0., 1., 0.])  # RuntimeWarning
+print(np.nan_to_num(q))
+# [1.79769313e+308 3.00000000e+000 1.79769313e+308]
+```
+
+`0.0` に落としたいなら、上の表の経路のように `np.where` で `inf` を先に `nan` へ退避してから `nan_to_num` を掛ける（`filled` → `[nan 3. nan]`、`nan_to_num(filled)` → `[0. 3. 0.]`、実測）。`posinf` / `neginf` の引数で直接潰す手もあるが、そのときは「`inf` を 0 と同じ穴に落としている」ことをコメントに残したい。
+
+## 代表元を持つ `divide` を書くと、戻る
+
+「実装は元の `a` を返さない」なら、**割り算を数に評価せず商のまま保持**するとどうなるか試した。分母を真の 0 にしないよう微小量に置き換えて式を生かし続ける方法である。
+
+```python
+from division_representative import divide, observe
+
+q = divide(2, 0)
+print(repr(q))               # (2 + 1*t^1)/(1*t^1)
+print(observe(q))            # 観測不能
+print(observe(q.times(0)))   # 2  ← 戻る
+```
+
+実測:
+
+```
+observe(divide(2,0)) = 観測不能
+times(0) = 2
+repr = (2 + 1*t^1)/(1*t^1)
+0÷0 -> 1 | ×0 -> 0
+restore_each([2.0, 3.0, 4.0], [0.0, 1.0, 0.0])
+  -> [('観測不能', '2'), ('3', '3'), ('観測不能', '4')]
+```
+
+配列で素の実装と並べると差がそのまま出る。`[2.0, 3.0, 4.0] ÷ [0.0, 1.0, 0.0]` について、
+
+- 素の NumPy: 商 `[inf  3. inf]` → 掛け戻し `[nan  3. nan]`
+- 代表元を持つ方: 商「観測不能 / `3` / 観測不能」→ 掛け戻し `2 / 3 / 4`（全要素が元の数）
+
+ただし代価が 3 つある。隠さない。
+
+- **`÷0` した瞬間に数を返さない**。`observe()` は文字列 `観測不能` を返し、`float(q)` は `Unobservable: 両標本が有限極限を持たない（対称平均だけでは有限に出る）` で例外になる（実測）。下流が `float` や `float64` 配列を要求する場所では使えない。埋め値を返す惯用句より誠実だが、実用性は低い。
+- **`0÷0 = 1` は割り当てた規約の帰結**で、真の商を主張したものではない。上の実測に出る `1` は、0 の代わりに立てた変数が約分された結果である。
+- **float は厳密な二進値に寄せている**。`divide(0.1, 0)` は元 `(3602879701896397/36028797018963968 + 1*t^1)/(1*t^1)` として乗り、掛け戻すと `3602879701896397/36028797018963968` で戻る（`division_representative.py` の末尾の例）。同じ 0.1 でも `Decimal("0.1")` を載せた方は `1/10` に着くので、表示で見たいならそちらを載せる。いずれにせよ丸め誤差が消えた話ではない。
+
+つまり本記事の実用的な結論は前半側にある。**0 で割る式は「どの値が埋まるか」を先に決めて書く**ほうが、後で商を保持する層を足すより安い。分母が 0 になる理由（欠損・未集計・母数 0）を業務側で知っていることも多い。
+
+## 何が分かっていないか
+
+- **バージョン依存**：この記事の数値は上記の版で 1 回測ったもの。NumPy の警告文言や pandas の `inf` 挙動はバージョン間で変わる余地があるが、他版では測っていない。
+- **C 層の挙動**：浮動小数の 0 除算が IEEE 754 の結果に従うのは知られているとおり。NumPy の `//` がどの経路を経て `0` に着くかは C 実装を追わず、出力だけ見た。整数の 0 除算が C では未定義動作の部類とされることも、この記事の実測ではない。
+- **未実施の言語**：Java、.NET、PostgreSQL、MySQL、Excel の数式は測っていない。PostgreSQL が `division_by_zero` を投げるという話は一般的な知識として知っているが、**この記事では未確認**。
+- **等値・順序の軸**：`inf` / `nan` / `NULL` の自己同値は端だけ見た。ソート安定性や `groupby` のキー結合でどこが欠けるかは数えていない。
+- **先行資料**：同じ 6 系統 12 行を同じ表にまとめた先行記事があるかは検索していない。重複の可能性は残る。
+- **代数系との距離**：出力形が別の系と一致する、という記述にとどめて、「その系を実装している」主張はしていない。同じディレクトリの検証（`python -m pytest -q` → 338 passed / 15,328 subtests）は標本範囲の照合であって証明ではない。
+
+再現にはこのリポジトリのルートディレクトリで 2 つの実行系 probe を走らせる（Git Bash）。
+
+```bash
+PYTHONIOENCODING=utf-8 python division_runtime_probe.py
+PYTHONIOENCODING=utf-8 python division_representative.py
+```

@@ -1,0 +1,65 @@
+{
+  "environment": {
+    "python": "3.14.3",
+    "numpy": "2.5.2",
+    "pandas": "3.1.2"
+  },
+  "restoration": [
+    {
+      "a": "2",
+      "b": "0",
+      "quotient": "観測不能",
+      "after_multiply": "2",
+      "restores": "戻る",
+      "element": "(2 + 1*t^1)/(1*t^1)"
+    },
+    {
+      "a": "0",
+      "b": "0",
+      "quotient": "1",
+      "after_multiply": "0",
+      "restores": "戻る",
+      "element": "(1*t^1)/(1*t^1)"
+    },
+    {
+      "a": "3",
+      "b": "1",
+      "quotient": "3",
+      "after_multiply": "3",
+      "restores": "戻る",
+      "element": "(3 + 1*t^1)/(1 + 1*t^1)"
+    },
+    {
+      "a": "1/10",
+      "b": "0",
+      "quotient": "観測不能",
+      "after_multiply": "1/10",
+      "restores": "戻る",
+      "element": "(1/10 + 1*t^1)/(1*t^1)"
+    },
+    {
+      "a": "2",
+      "b": "5",
+      "quotient": "2/5",
+      "after_multiply": "2",
+      "restores": "戻る",
+      "element": "(2 + 1*t^1)/(5 + 1*t^1)"
+    },
+    {
+      "a": "0.1",
+      "b": "0",
+      "quotient": "観測不能",
+      "after_multiply": "1/10",
+      "restores": "戻る",
+      "element": "(1/10 + 1*t^1)/(1*t^1)"
+    },
+    {
+      "a": "0.1",
+      "b": "0",
+      "quotient": "観測不能",
+      "after_multiply": "3602879701896397/36028797018963968",
+      "restores": "戻る",
+      "element": "(3602879701896397/36028797018963968 + 1*t^1)/(1*t^1)"
+    }
+  ]
+}

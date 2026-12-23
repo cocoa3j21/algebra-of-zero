@@ -1,0 +1,485 @@
+{
+  "seed": 20261223,
+  "digits": {
+    "kind": "value_digits",
+    "n": 16,
+    "eps": 0.1,
+    "blocks": [
+      {
+        "capacity": 53,
+        "fill": 0.5,
+        "rows": [
+          {
+            "digits": 1,
+            "sum_values": 81,
+            "reference_value": 61,
+            "exact_value": 61,
+            "exact_cells": 1394,
+            "exact_secs": 0.0001,
+            "approx_cells": 24531,
+            "approx_secs": 0.0014,
+            "approx_ratio": 1.0,
+            "items_picked": 9
+          },
+          {
+            "digits": 2,
+            "sum_values": 751,
+            "reference_value": 576,
+            "exact_value": 576,
+            "exact_cells": 12784,
+            "exact_secs": 0.0007,
+            "approx_cells": 21335,
+            "approx_secs": 0.0013,
+            "approx_ratio": 1.0,
+            "items_picked": 9
+          },
+          {
+            "digits": 3,
+            "sum_values": 8291,
+            "reference_value": 6598,
+            "exact_value": 6598,
+            "exact_cells": 140964,
+            "exact_secs": 0.0085,
+            "approx_cells": 22848,
+            "approx_secs": 0.0017,
+            "approx_ratio": 1.0,
+            "items_picked": 10
+          },
+          {
+            "digits": 4,
+            "sum_values": 101596,
+            "reference_value": 73094,
+            "exact_value": 73094,
+            "exact_cells": 1727149,
+            "exact_secs": 0.0925,
+            "approx_cells": 27795,
+            "approx_secs": 0.0016,
+            "approx_ratio": 1.0,
+            "items_picked": 10
+          },
+          {
+            "digits": 5,
+            "sum_values": 730358,
+            "reference_value": 588217,
+            "exact_value": 588217,
+            "exact_cells": 12416103,
+            "exact_secs": 0.6294,
+            "approx_cells": 22508,
+            "approx_secs": 0.0016,
+            "approx_ratio": 1.0,
+            "items_picked": 10
+          }
+        ]
+      },
+      {
+        "capacity": 32,
+        "fill": 0.3,
+        "rows": [
+          {
+            "digits": 1,
+            "sum_values": 82,
+            "reference_value": 52,
+            "exact_value": 52,
+            "exact_cells": 1411,
+            "exact_secs": 0.0001,
+            "approx_cells": 22321,
+            "approx_secs": 0.0011,
+            "approx_ratio": 1.0,
+            "items_picked": 8
+          },
+          {
+            "digits": 2,
+            "sum_values": 770,
+            "reference_value": 420,
+            "exact_value": 420,
+            "exact_cells": 13107,
+            "exact_secs": 0.0007,
+            "approx_cells": 24378,
+            "approx_secs": 0.0015,
+            "approx_ratio": 1.0,
+            "items_picked": 7
+          },
+          {
+            "digits": 3,
+            "sum_values": 8766,
+            "reference_value": 4737,
+            "exact_value": 4737,
+            "exact_cells": 149039,
+            "exact_secs": 0.0082,
+            "approx_cells": 24905,
+            "approx_secs": 0.0015,
+            "approx_ratio": 1.0,
+            "items_picked": 7
+          },
+          {
+            "digits": 4,
+            "sum_values": 45598,
+            "reference_value": 35342,
+            "exact_value": 35342,
+            "exact_cells": 775183,
+            "exact_secs": 0.0409,
+            "approx_cells": 16762,
+            "approx_secs": 0.0012,
+            "approx_ratio": 1.0,
+            "items_picked": 8
+          },
+          {
+            "digits": 5,
+            "sum_values": 774662,
+            "reference_value": 493934,
+            "exact_value": 493934,
+            "exact_cells": 13169271,
+            "exact_secs": 0.6564,
+            "approx_cells": 22661,
+            "approx_secs": 0.0014,
+            "approx_ratio": 1.0,
+            "items_picked": 8
+          }
+        ]
+      }
+    ]
+  },
+  "capacity_digits": {
+    "kind": "weight_digits",
+    "n": 16,
+    "rows": [
+      {
+        "digits": 1,
+        "capacity": 44,
+        "weight_dp_cells": 765
+      },
+      {
+        "digits": 2,
+        "capacity": 405,
+        "weight_dp_cells": 6902
+      },
+      {
+        "digits": 3,
+        "capacity": 3701,
+        "weight_dp_cells": 62934
+      },
+      {
+        "digits": 4,
+        "capacity": 31263,
+        "weight_dp_cells": 531488
+      }
+    ]
+  },
+  "sudoku": {
+    "kind": "sudoku",
+    "rows": [
+      {
+        "board": "4x4",
+        "cells": 16,
+        "trials": 8,
+        "clues_min": 4,
+        "clues_median": 4,
+        "clues_max": 5,
+        "clue_ratio_median": 0.25,
+        "nodes_median": 13,
+        "nodes_max": 13,
+        "timeouts": 0
+      },
+      {
+        "board": "6x6",
+        "cells": 36,
+        "trials": 8,
+        "clues_min": 9,
+        "clues_median": 10,
+        "clues_max": 11,
+        "clue_ratio_median": 0.278,
+        "nodes_median": 28,
+        "nodes_max": 121,
+        "timeouts": 0
+      },
+      {
+        "board": "9x9",
+        "cells": 81,
+        "trials": 8,
+        "clues_min": 24,
+        "clues_median": 25,
+        "clues_max": 26,
+        "clue_ratio_median": 0.309,
+        "nodes_median": 269,
+        "nodes_max": 2590,
+        "timeouts": 0
+      }
+    ]
+  },
+  "assignment": {
+    "kind": "assignment",
+    "bruteforce": [
+      {
+        "n": 1,
+        "permutations": 1,
+        "best": 86,
+        "secs": 1e-05
+      },
+      {
+        "n": 2,
+        "permutations": 2,
+        "best": 80,
+        "secs": 0.0
+      },
+      {
+        "n": 3,
+        "permutations": 6,
+        "best": 101,
+        "secs": 0.0
+      },
+      {
+        "n": 4,
+        "permutations": 24,
+        "best": 65,
+        "secs": 2e-05
+      },
+      {
+        "n": 5,
+        "permutations": 120,
+        "best": 97,
+        "secs": 7e-05
+      },
+      {
+        "n": 6,
+        "permutations": 720,
+        "best": 187,
+        "secs": 0.00054
+      },
+      {
+        "n": 7,
+        "permutations": 5040,
+        "best": 129,
+        "secs": 0.00386
+      },
+      {
+        "n": 8,
+        "permutations": 40320,
+        "best": 81,
+        "secs": 0.03196
+      }
+    ],
+    "subset_dp": [
+      {
+        "n": 1,
+        "states": 1,
+        "best": 43,
+        "secs": 1e-05
+      },
+      {
+        "n": 2,
+        "states": 4,
+        "best": 119,
+        "secs": 1e-05
+      },
+      {
+        "n": 3,
+        "states": 12,
+        "best": 140,
+        "secs": 1e-05
+      },
+      {
+        "n": 4,
+        "states": 32,
+        "best": 76,
+        "secs": 1e-05
+      },
+      {
+        "n": 5,
+        "states": 80,
+        "best": 126,
+        "secs": 2e-05
+      },
+      {
+        "n": 6,
+        "states": 192,
+        "best": 47,
+        "secs": 4e-05
+      },
+      {
+        "n": 7,
+        "states": 448,
+        "best": 102,
+        "secs": 0.0001
+      },
+      {
+        "n": 8,
+        "states": 1024,
+        "best": 67,
+        "secs": 0.00021
+      },
+      {
+        "n": 9,
+        "states": 2304,
+        "best": 166,
+        "secs": 0.00055
+      },
+      {
+        "n": 10,
+        "states": 5120,
+        "best": 108,
+        "secs": 0.00118
+      },
+      {
+        "n": 11,
+        "states": 11264,
+        "best": 191,
+        "secs": 0.00231
+      },
+      {
+        "n": 12,
+        "states": 24576,
+        "best": 159,
+        "secs": 0.0051
+      }
+    ]
+  },
+  "scale": {
+    "kind": "scale",
+    "rows": [
+      {
+        "face": "買い物/棚幅の表",
+        "budgets": [
+          {
+            "budget": 0.1,
+            "largest_n": 701,
+            "predicted_n": 701,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.0986,
+            "work_at_n": 1583712,
+            "next": {
+              "n": 702,
+              "secs": 0.1003,
+              "skipped": false
+            }
+          },
+          {
+            "budget": 1.0,
+            "largest_n": 2153,
+            "predicted_n": 2244,
+            "shrinks": 2,
+            "gave_up": false,
+            "secs_at_n": 0.9619,
+            "work_at_n": 15108156,
+            "next": {
+              "n": 2154,
+              "secs": 1.005,
+              "skipped": false
+            }
+          }
+        ],
+        "calib_n": 768,
+        "calib_secs": 0.11683,
+        "calib_cells_per_sec": 16218935
+      },
+      {
+        "face": "買い物/金額の表",
+        "budgets": [
+          {
+            "budget": 0.1,
+            "largest_n": 55,
+            "predicted_n": 55,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.0821,
+            "work_at_n": 1444632,
+            "next": {
+              "n": 56,
+              "secs": 0.1027,
+              "skipped": false
+            }
+          },
+          {
+            "budget": 1.0,
+            "largest_n": 176,
+            "predicted_n": 183,
+            "shrinks": 1,
+            "gave_up": false,
+            "secs_at_n": 0.8692,
+            "work_at_n": 14387268,
+            "next": {
+              "n": 177,
+              "secs": 1.01,
+              "skipped": false
+            }
+          }
+        ],
+        "calib_n": 48,
+        "calib_secs": 0.06869,
+        "calib_cells_per_sec": 17559817
+      },
+      {
+        "face": "予定組/部分集合の表",
+        "budgets": [
+          {
+            "budget": 0.1,
+            "largest_n": 15,
+            "predicted_n": 15,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.0501,
+            "work_at_n": 491520,
+            "next": {
+              "n": 16,
+              "secs": 0.1044,
+              "skipped": false
+            }
+          },
+          {
+            "budget": 1.0,
+            "largest_n": 18,
+            "predicted_n": 18,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.4572,
+            "work_at_n": 4718592,
+            "next": {
+              "n": 19,
+              "secs": 0.9687,
+              "skipped": false
+            }
+          }
+        ],
+        "calib_n": 12,
+        "calib_secs": 0.00503,
+        "calib_cells_per_sec": 9768856
+      },
+      {
+        "face": "予定組/順列の総当たり",
+        "budgets": [
+          {
+            "budget": 0.1,
+            "largest_n": 8,
+            "predicted_n": 8,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.0325,
+            "work_at_n": 40320,
+            "next": {
+              "n": 9,
+              "secs": 0.3048,
+              "skipped": false
+            }
+          },
+          {
+            "budget": 1.0,
+            "largest_n": 9,
+            "predicted_n": 9,
+            "shrinks": 0,
+            "gave_up": false,
+            "secs_at_n": 0.3105,
+            "work_at_n": 362880,
+            "next": {
+              "n": 10,
+              "secs": 3.3902,
+              "skipped": false
+            }
+          }
+        ],
+        "calib_n": 6,
+        "calib_secs": 0.00048,
+        "calib_cells_per_sec": 1485148
+      }
+    ]
+  }
+}
